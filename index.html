@@ -4,63 +4,75 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Protesi Manager - Test lettura codici</title>
-  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js"></script>
 </head>
 <body style="font-family: sans-serif; text-align: center; padding: 20px;">
   <h1>Protesi Manager</h1>
-  <p>Test lettura codici</p>
+  <p>Test lettura codici (versione 2)</p>
   <button id="avvia" style="font-size: 18px; padding: 12px 24px;">Avvia lettura</button>
   <button id="ferma" style="font-size: 18px; padding: 12px 24px;">Ferma</button>
   <p id="stato"></p>
   <video id="video" playsinline muted style="width: 100%; max-width: 480px; margin-top: 12px;"></video>
+  <canvas id="canvas" style="display: none;"></canvas>
   <h3>Ultimo codice letto</h3>
   <p>Tipo: <strong id="tipo">-</strong></p>
   <pre id="contenuto" style="text-align: left; white-space: pre-wrap; word-break: break-all; background: #eee; padding: 12px;">-</pre>
 
   <script>
     var stato = document.getElementById("stato");
-    var lettore = null;
+    var video = document.getElementById("video");
+    var canvas = document.getElementById("canvas");
+    var flusso = null;
+    var attivo = false;
 
-    document.getElementById("avvia").addEventListener("click", function () {
-      if (typeof ZXing === "undefined") {
+    async function ciclo() {
+      if (!attivo) { return; }
+      if (video.videoWidth > 0) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        var ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        var immagine = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        try {
+          var risultati = await ZXingWASM.readBarcodes(immagine, {
+            formats: ["DataMatrix", "QRCode", "EAN-13", "EAN-8", "Code128", "Code39", "UPC-A"],
+            tryHarder: true,
+            maxNumberOfSymbols: 1
+          });
+          if (risultati.length > 0) {
+            document.getElementById("tipo").textContent = risultati[0].format;
+            document.getElementById("contenuto").textContent = risultati[0].text.replace(/\u001d/g, "<GS>");
+            stato.textContent = "Codice letto.";
+          }
+        } catch (e) {
+          stato.textContent = "Errore lettura: " + e;
+        }
+      }
+      setTimeout(ciclo, 300);
+    }
+
+    document.getElementById("avvia").addEventListener("click", async function () {
+      if (typeof ZXingWASM === "undefined") {
         stato.textContent = "Errore: libreria non caricata. Controlla la connessione.";
         return;
       }
-      if (lettore) { lettore.reset(); }
-
-      var hints = new Map();
-      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
-        ZXing.BarcodeFormat.DATA_MATRIX,
-        ZXing.BarcodeFormat.QR_CODE,
-        ZXing.BarcodeFormat.CODE_128,
-        ZXing.BarcodeFormat.CODE_39,
-        ZXing.BarcodeFormat.EAN_13,
-        ZXing.BarcodeFormat.EAN_8,
-        ZXing.BarcodeFormat.UPC_A
-      ]);
-      hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-
-      lettore = new ZXing.BrowserMultiFormatReader(hints);
-      stato.textContent = "Fotocamera attiva: inquadra un codice.";
-
-      lettore.decodeFromConstraints(
-        { video: { facingMode: "environment" } },
-        "video",
-        function (risultato, errore) {
-          if (risultato) {
-            var testo = risultato.getText().replace(/\u001d/g, "<GS>");
-            document.getElementById("tipo").textContent = ZXing.BarcodeFormat[risultato.getBarcodeFormat()];
-            document.getElementById("contenuto").textContent = testo;
-            stato.textContent = "Codice letto.";
-          }
-        }
-      ).catch(function (e) {
+      try {
+        flusso = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }
+        });
+        video.srcObject = flusso;
+        await video.play();
+        attivo = true;
+        stato.textContent = "Fotocamera attiva: inquadra un codice.";
+        ciclo();
+      } catch (e) {
         stato.textContent = "Errore: " + e.name;
-      });
+      }
     });
 
     document.getElementById("ferma").addEventListener("click", function () {
-      if (lettore) { lettore.reset(); }
+      attivo = false;
+      if (flusso) { flusso.getTracks().forEach(function (t) { t.stop(); }); }
       stato.textContent = "Lettura ferma.";
     });
   </script>
