@@ -3,10 +3,28 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Protesi Manager</title>
+  <title>Protesi Manager - Test fotocamera</title>
 </head>
-<body style="font-family: sans-serif; text-align: center; padding: 40px;">
+<body style="font-family: sans-serif; text-align: center; padding: 20px;">
   <h1>Protesi Manager</h1>
-  <p>Test riuscito: la pagina funziona.</p>
+  <p>Test della fotocamera</p>
+  <button id="avvia" style="font-size: 18px; padding: 12px 24px;">Apri fotocamera</button>
+  <p id="messaggio"></p>
+  <video id="video" playsinline autoplay muted style="width: 100%; max-width: 480px; margin-top: 16px;"></video>
+
+  <script>
+    document.getElementById("avvia").addEventListener("click", async function () {
+      var messaggio = document.getElementById("messaggio");
+      try {
+        var flusso = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" }
+        });
+        document.getElementById("video").srcObject = flusso;
+        messaggio.textContent = "Fotocamera attiva.";
+      } catch (errore) {
+        messaggio.textContent = "Errore: " + errore.name;
+      }
+    });
+  </script>
 </body>
 </html>
