@@ -3,27 +3,157 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Protesi Manager - Test lettura codici</title>
+  <title>Protesi Manager</title>
   <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js"></script>
+  <style>
+    body { font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 16px; }
+    h1 { text-align: center; }
+    button { font-size: 18px; padding: 12px 20px; margin: 4px; }
+    video { width: 100%; margin-top: 12px; }
+    label { display: block; margin-top: 12px; font-weight: bold; }
+    input { width: 100%; box-sizing: border-box; font-size: 18px; padding: 8px; margin-top: 4px; }
+    .letto { background: #e3f6e3; }
+    .mancante { background: #fff3c4; }
+    .nota { font-weight: normal; font-size: 13px; color: #555; }
+    #verifica { display: none; }
+    #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
+  </style>
 </head>
-<body style="font-family: sans-serif; text-align: center; padding: 20px;">
+<body>
   <h1>Protesi Manager</h1>
-  <p>Test lettura codici (versione 2)</p>
-  <button id="avvia" style="font-size: 18px; padding: 12px 24px;">Avvia lettura</button>
-  <button id="ferma" style="font-size: 18px; padding: 12px 24px;">Ferma</button>
-  <p id="stato"></p>
-  <video id="video" playsinline muted style="width: 100%; max-width: 480px; margin-top: 12px;"></video>
-  <canvas id="canvas" style="display: none;"></canvas>
-  <h3>Ultimo codice letto</h3>
-  <p>Tipo: <strong id="tipo">-</strong></p>
-  <pre id="contenuto" style="text-align: left; white-space: pre-wrap; word-break: break-all; background: #eee; padding: 12px;">-</pre>
+  <p style="text-align:center">Versione di prova - fase 1 (lettura e verifica)</p>
+
+  <div id="lettura">
+    <div style="text-align:center">
+      <button id="avvia">Avvia lettura</button>
+      <button id="ferma">Ferma</button>
+    </div>
+    <p id="stato" style="text-align:center"></p>
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas" style="display:none"></canvas>
+  </div>
+
+  <div id="verifica">
+    <h2>Verifica dei dati</h2>
+    <p class="nota">Verde = letto dal codice. Giallo = non letto o da compilare a mano. Controlla tutto e correggi se serve. Per ora nulla viene salvato.</p>
+    <p class="nota">Tipo di codice: <span id="tipoCodice"></span></p>
+
+    <label>GTIN (UDI-DI) <span class="nota">(01)</span></label>
+    <input id="gtin" type="text" inputmode="numeric">
+    <label>Scadenza <span class="nota">(17)</span></label>
+    <input id="scadenza" type="date">
+    <label>Lotto (LOT) <span class="nota">(10)</span></label>
+    <input id="lotto" type="text">
+    <label>Seriale <span class="nota">(21)</span></label>
+    <input id="seriale" type="text">
+
+    <label>Codice REF <span class="nota">(da compilare a mano)</span></label>
+    <input id="ref" type="text">
+    <label>Marca <span class="nota">(da compilare a mano)</span></label>
+    <input id="marca" type="text">
+    <label>Modello <span class="nota">(da compilare a mano)</span></label>
+    <input id="modello" type="text">
+    <label>Volume in cc <span class="nota">(da compilare a mano)</span></label>
+    <input id="volume" type="text" inputmode="numeric">
+    <label>Profilo <span class="nota">(da compilare a mano)</span></label>
+    <input id="profilo" type="text">
+    <label>Superficie <span class="nota">(da compilare a mano)</span></label>
+    <input id="superficie" type="text">
+
+    <p id="altri" class="nota"></p>
+    <p class="nota">Testo grezzo letto dal codice:</p>
+    <div id="grezzo"></div>
+    <div style="text-align:center; margin-top:16px">
+      <button id="altro">Scansiona un altro codice</button>
+    </div>
+  </div>
 
   <script>
+    // ---- Interpretazione del codice GS1 (UDI) ----
+    var FISSI = { "01": 14, "02": 14, "11": 6, "13": 6, "15": 6, "17": 6 };
+    var VARIABILI = { "10": 20, "21": 20, "30": 8, "240": 30, "241": 30, "37": 8 };
+
+    function interpretaGS1(testo) {
+      var t = testo.replace(/<GS>/g, "\u001d");
+      if (t.indexOf("]d2") === 0) { t = t.substring(3); }
+      var campi = {};
+      var sconosciuti = [];
+      var i = 0;
+      while (i < t.length) {
+        if (t.charAt(i) === "\u001d") { i++; continue; }
+        var ai = null;
+        var lunghezze = [2, 3];
+        for (var k = 0; k < lunghezze.length && ai === null; k++) {
+          var cand = t.substr(i, lunghezze[k]);
+          if (FISSI[cand] !== undefined || VARIABILI[cand] !== undefined) { ai = cand; }
+        }
+        if (ai === null) {
+          sconosciuti.push(t.substring(i));
+          break;
+        }
+        i += ai.length;
+        if (FISSI[ai] !== undefined) {
+          campi[ai] = t.substr(i, FISSI[ai]);
+          i += FISSI[ai];
+        } else {
+          var fine = t.indexOf("\u001d", i);
+          if (fine === -1) { fine = t.length; }
+          campi[ai] = t.substring(i, fine);
+          i = fine;
+        }
+      }
+      return { campi: campi, sconosciuti: sconosciuti };
+    }
+
+    function dataGS1(aammgg) {
+      if (!/^\d{6}$/.test(aammgg)) { return ""; }
+      var anno = 2000 + parseInt(aammgg.substr(0, 2), 10);
+      var mese = parseInt(aammgg.substr(2, 2), 10);
+      var giorno = parseInt(aammgg.substr(4, 2), 10);
+      if (mese < 1 || mese > 12) { return ""; }
+      if (giorno === 0) { giorno = new Date(anno, mese, 0).getDate(); }
+      return anno + "-" + String(mese).padStart(2, "0") + "-" + String(giorno).padStart(2, "0");
+    }
+
+    // ---- Schermata di verifica ----
+    function imposta(id, valore) {
+      var el = document.getElementById(id);
+      el.value = valore || "";
+      el.className = valore ? "letto" : "mancante";
+    }
+
+    function mostraVerifica(formato, testo) {
+      var r = interpretaGS1(testo);
+      imposta("gtin", r.campi["01"]);
+      imposta("scadenza", r.campi["17"] ? dataGS1(r.campi["17"]) : "");
+      imposta("lotto", r.campi["10"]);
+      imposta("seriale", r.campi["21"]);
+      ["ref", "marca", "modello", "volume", "profilo", "superficie"].forEach(function (id) {
+        imposta(id, "");
+      });
+      document.getElementById("tipoCodice").textContent = formato;
+      document.getElementById("grezzo").textContent = testo;
+      var altri = [];
+      Object.keys(r.campi).forEach(function (ai) {
+        if (["01", "17", "10", "21"].indexOf(ai) === -1) { altri.push("(" + ai + ") " + r.campi[ai]); }
+      });
+      if (r.sconosciuti.length > 0) { altri.push("Parte non riconosciuta: " + r.sconosciuti.join(" ")); }
+      document.getElementById("altri").textContent = altri.length ? "Altri dati nel codice: " + altri.join(" | ") : "";
+      document.getElementById("lettura").style.display = "none";
+      document.getElementById("verifica").style.display = "block";
+    }
+
+    // ---- Fotocamera e lettura ----
     var stato = document.getElementById("stato");
     var video = document.getElementById("video");
     var canvas = document.getElementById("canvas");
     var flusso = null;
     var attivo = false;
+
+    function fermaFotocamera() {
+      attivo = false;
+      if (flusso) { flusso.getTracks().forEach(function (t) { t.stop(); }); flusso = null; }
+    }
 
     async function ciclo() {
       if (!attivo) { return; }
@@ -39,10 +169,10 @@
             tryHarder: true,
             maxNumberOfSymbols: 1
           });
-          if (risultati.length > 0) {
-            document.getElementById("tipo").textContent = risultati[0].format;
-            document.getElementById("contenuto").textContent = risultati[0].text.replace(/\u001d/g, "<GS>");
-            stato.textContent = "Codice letto.";
+          if (risultati.length > 0 && attivo) {
+            fermaFotocamera();
+            mostraVerifica(risultati[0].format, risultati[0].text);
+            return;
           }
         } catch (e) {
           stato.textContent = "Errore lettura: " + e;
@@ -71,9 +201,14 @@
     });
 
     document.getElementById("ferma").addEventListener("click", function () {
-      attivo = false;
-      if (flusso) { flusso.getTracks().forEach(function (t) { t.stop(); }); }
+      fermaFotocamera();
       stato.textContent = "Lettura ferma.";
+    });
+
+    document.getElementById("altro").addEventListener("click", function () {
+      document.getElementById("verifica").style.display = "none";
+      document.getElementById("lettura").style.display = "block";
+      stato.textContent = "Premi Avvia lettura.";
     });
   </script>
 </body>
