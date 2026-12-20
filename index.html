@@ -15,18 +15,32 @@
     .letto { background: #e3f6e3; }
     .mancante { background: #fff3c4; }
     .nota { font-weight: normal; font-size: 13px; color: #555; }
-    #verifica { display: none; }
+    #verifica, #inventario { display: none; }
+    nav { text-align: center; }
+    nav button { font-size: 16px; padding: 8px 16px; }
+    .voce { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-top: 10px; }
+    .voce b { font-size: 17px; }
+    .scaduto { background: #ffd6d6; }
+    .insc { background: #fff3c4; }
+    .badge { font-weight: bold; }
+    .piccolo { font-size: 14px; padding: 6px 12px; }
     #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
   </style>
 </head>
 <body>
   <h1>Protesi Manager</h1>
-  <p style="text-align:center">Versione di prova - fase 1 (lettura e verifica)</p>
+  <p style="text-align:center">Fase 1 - lettura, verifica e inventario</p>
+
+  <nav>
+    <button id="navScansiona">Scansiona</button>
+    <button id="navInventario">Inventario</button>
+  </nav>
 
   <div id="lettura">
     <div style="text-align:center">
       <button id="avvia">Avvia lettura</button>
       <button id="ferma">Ferma</button>
+      <br><button id="manuale" class="piccolo">Inserisci a mano</button>
     </div>
     <p id="stato" style="text-align:center"></p>
     <video id="video" playsinline muted></video>
@@ -35,7 +49,7 @@
 
   <div id="verifica">
     <h2>Verifica dei dati</h2>
-    <p class="nota">Verde = letto dal codice. Giallo = non letto o da compilare a mano. Controlla tutto e correggi se serve. Per ora nulla viene salvato.</p>
+    <p class="nota">Verde = letto dal codice. Giallo = non letto o da compilare a mano. Controlla tutto e correggi se serve. Premi Salva solo dopo aver controllato.</p>
     <p class="nota">Tipo di codice: <span id="tipoCodice"></span></p>
 
     <label>GTIN (UDI-DI) <span class="nota">(01)</span></label>
@@ -63,9 +77,18 @@
     <p id="altri" class="nota"></p>
     <p class="nota">Testo grezzo letto dal codice:</p>
     <div id="grezzo"></div>
+    <p id="msgSalva" style="font-weight:bold"></p>
     <div style="text-align:center; margin-top:16px">
-      <button id="altro">Scansiona un altro codice</button>
+      <button id="salva" style="background:#2e7d32; color:white">Salva</button>
+      <button id="altro">Annulla</button>
     </div>
+  </div>
+
+  <div id="inventario">
+    <h2>Inventario</h2>
+    <input id="cerca" type="text" placeholder="Cerca per marca, modello, volume, REF, lotto, seriale...">
+    <p id="conteggio" class="nota"></p>
+    <div id="elenco"></div>
   </div>
 
   <script>
@@ -139,8 +162,173 @@
       });
       if (r.sconosciuti.length > 0) { altri.push("Parte non riconosciuta: " + r.sconosciuti.join(" ")); }
       document.getElementById("altri").textContent = altri.length ? "Altri dati nel codice: " + altri.join(" | ") : "";
-      document.getElementById("lettura").style.display = "none";
-      document.getElementById("verifica").style.display = "block";
+      document.getElementById("msgSalva").textContent = "";
+      mostraSezione("verifica");
+    }
+
+
+    // ---- Database nel browser (IndexedDB) ----
+    var dbPromessa = null;
+    function apriDB() {
+      if (dbPromessa) { return dbPromessa; }
+      dbPromessa = new Promise(function (ok, no) {
+        var rich = indexedDB.open("protesi-manager", 1);
+        rich.onupgradeneeded = function () {
+          rich.result.createObjectStore("protesi", { keyPath: "chiave" });
+        };
+        rich.onsuccess = function () { ok(rich.result); };
+        rich.onerror = function () { no(rich.error); };
+      });
+      return dbPromessa;
+    }
+
+    async function salvaRecord(record) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var tx = db.transaction("protesi", "readwrite");
+        var rich = tx.objectStore("protesi").add(record);
+        rich.onsuccess = function () { ok(); };
+        rich.onerror = function (ev) { ev.preventDefault(); no(rich.error); };
+      });
+    }
+
+    async function leggiTutti() {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("protesi", "readonly").objectStore("protesi").getAll();
+        rich.onsuccess = function () { ok(rich.result); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function eliminaRecord(chiave) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("protesi", "readwrite").objectStore("protesi").delete(chiave);
+        rich.onsuccess = function () { ok(); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    // ---- Navigazione tra le schermate ----
+    function mostraSezione(nome) {
+      ["lettura", "verifica", "inventario"].forEach(function (id) {
+        document.getElementById(id).style.display = (id === nome) ? "block" : "none";
+      });
+      if (nome !== "lettura") { fermaFotocamera(); }
+      if (nome === "inventario") { disegnaInventario(); }
+    }
+
+    // ---- Salvataggio ----
+    function valoreCampo(id) { return document.getElementById(id).value.trim(); }
+
+    async function salvaDaModulo() {
+      var msg = document.getElementById("msgSalva");
+      var r = {
+        gtin: valoreCampo("gtin"), scadenza: valoreCampo("scadenza"),
+        lotto: valoreCampo("lotto"), seriale: valoreCampo("seriale"),
+        ref: valoreCampo("ref"), marca: valoreCampo("marca"),
+        modello: valoreCampo("modello"), volume: valoreCampo("volume"),
+        profilo: valoreCampo("profilo"), superficie: valoreCampo("superficie")
+      };
+      if (!r.gtin && !r.lotto && !r.seriale && !r.ref) {
+        msg.textContent = "Inserisci almeno GTIN, REF, lotto o seriale.";
+        return;
+      }
+      var vuoti = [];
+      ["scadenza", "marca", "modello", "volume"].forEach(function (c) { if (!r[c]) { vuoti.push(c); } });
+      if (vuoti.length > 0 && !confirm("Campi vuoti: " + vuoti.join(", ") + ". Salvare comunque?")) {
+        return;
+      }
+      r.chiave = [r.gtin, r.ref, r.lotto, r.seriale].join("|");
+      r.creato = new Date().toISOString();
+      try {
+        await salvaRecord(r);
+        mostraSezione("lettura");
+        stato.textContent = "Salvato: " + (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "");
+      } catch (e) {
+        if (e && e.name === "ConstraintError") {
+          msg.textContent = "Questa confezione è già presente nell'inventario (stessi GTIN, REF, lotto e seriale). Non è stata salvata di nuovo.";
+        } else {
+          msg.textContent = "Errore nel salvataggio: " + (e && e.name);
+        }
+      }
+    }
+
+    // ---- Elenco inventario ----
+    function oggiTesto() {
+      var d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+
+    function dataItaliana(iso) {
+      return iso ? iso.split("-").reverse().join("/") : "non indicata";
+    }
+
+    function giorniAllaScadenza(iso) {
+      var parti = iso.split("-");
+      var scad = new Date(parseInt(parti[0], 10), parseInt(parti[1], 10) - 1, parseInt(parti[2], 10));
+      var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
+      return Math.round((scad - oggi) / 86400000);
+    }
+
+    async function disegnaInventario() {
+      var elenco = document.getElementById("elenco");
+      var tutti;
+      try { tutti = await leggiTutti(); } catch (e) {
+        elenco.textContent = "Errore nella lettura dell'archivio: " + (e && e.name);
+        return;
+      }
+      var filtro = document.getElementById("cerca").value.trim().toLowerCase();
+      var visibili = tutti.filter(function (r) {
+        if (!filtro) { return true; }
+        var testo = [r.marca, r.modello, r.volume, r.ref, r.lotto, r.seriale, r.gtin, r.profilo, r.superficie].join(" ").toLowerCase();
+        return filtro.split(/\s+/).every(function (p) { return testo.indexOf(p) !== -1; });
+      });
+      visibili.sort(function (a, b) {
+        if (!a.scadenza && !b.scadenza) { return 0; }
+        if (!a.scadenza) { return 1; }
+        if (!b.scadenza) { return -1; }
+        return a.scadenza < b.scadenza ? -1 : (a.scadenza > b.scadenza ? 1 : 0);
+      });
+      document.getElementById("conteggio").textContent =
+        visibili.length + " di " + tutti.length + " confezioni (ordinate per scadenza più vicina)";
+      elenco.textContent = "";
+      visibili.forEach(function (r) {
+        var box = document.createElement("div");
+        box.className = "voce";
+        var stato2 = "";
+        if (r.scadenza) {
+          var g = giorniAllaScadenza(r.scadenza);
+          if (g < 0) { box.className += " scaduto"; stato2 = "SCADUTO"; }
+          else if (g <= 90) { box.className += " insc"; stato2 = "In scadenza (" + g + " giorni)"; }
+        }
+        var titolo = document.createElement("b");
+        titolo.textContent = (r.marca || "(marca?)") + " " + (r.modello || "(modello?)") + " " + (r.volume ? r.volume + " cc" : "(volume?)");
+        box.appendChild(titolo);
+        var righe = [
+          "Scadenza: " + dataItaliana(r.scadenza),
+          "Lotto: " + (r.lotto || "-") + "   Seriale: " + (r.seriale || "-"),
+          "REF: " + (r.ref || "-") + "   GTIN: " + (r.gtin || "-"),
+          "Profilo: " + (r.profilo || "-") + "   Superficie: " + (r.superficie || "-")
+        ];
+        righe.forEach(function (t) {
+          var p = document.createElement("div"); p.className = "nota"; p.textContent = t; box.appendChild(p);
+        });
+        if (stato2) {
+          var b = document.createElement("div"); b.className = "badge"; b.textContent = stato2; box.appendChild(b);
+        }
+        var del = document.createElement("button");
+        del.className = "piccolo"; del.textContent = "Elimina";
+        del.addEventListener("click", async function () {
+          if (confirm("Eliminare questa confezione dall'inventario?")) {
+            await eliminaRecord(r.chiave);
+            disegnaInventario();
+          }
+        });
+        box.appendChild(del);
+        elenco.appendChild(box);
+      });
     }
 
     // ---- Fotocamera e lettura ----
@@ -206,10 +394,16 @@
     });
 
     document.getElementById("altro").addEventListener("click", function () {
-      document.getElementById("verifica").style.display = "none";
-      document.getElementById("lettura").style.display = "block";
+      mostraSezione("lettura");
       stato.textContent = "Premi Avvia lettura.";
     });
+    document.getElementById("salva").addEventListener("click", salvaDaModulo);
+    document.getElementById("manuale").addEventListener("click", function () {
+      mostraVerifica("inserimento manuale", "");
+    });
+    document.getElementById("navScansiona").addEventListener("click", function () { mostraSezione("lettura"); });
+    document.getElementById("navInventario").addEventListener("click", function () { mostraSezione("inventario"); });
+    document.getElementById("cerca").addEventListener("input", disegnaInventario);
   </script>
 </body>
 </html>
