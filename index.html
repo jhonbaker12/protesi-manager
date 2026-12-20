@@ -3,27 +3,65 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Protesi Manager - Test fotocamera</title>
+  <title>Protesi Manager - Test lettura codici</title>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 </head>
 <body style="font-family: sans-serif; text-align: center; padding: 20px;">
   <h1>Protesi Manager</h1>
-  <p>Test della fotocamera</p>
-  <button id="avvia" style="font-size: 18px; padding: 12px 24px;">Apri fotocamera</button>
-  <p id="messaggio"></p>
-  <video id="video" playsinline autoplay muted style="width: 100%; max-width: 480px; margin-top: 16px;"></video>
+  <p>Test lettura codici</p>
+  <button id="avvia" style="font-size: 18px; padding: 12px 24px;">Avvia lettura</button>
+  <button id="ferma" style="font-size: 18px; padding: 12px 24px;">Ferma</button>
+  <p id="stato"></p>
+  <video id="video" playsinline muted style="width: 100%; max-width: 480px; margin-top: 12px;"></video>
+  <h3>Ultimo codice letto</h3>
+  <p>Tipo: <strong id="tipo">-</strong></p>
+  <pre id="contenuto" style="text-align: left; white-space: pre-wrap; word-break: break-all; background: #eee; padding: 12px;">-</pre>
 
   <script>
-    document.getElementById("avvia").addEventListener("click", async function () {
-      var messaggio = document.getElementById("messaggio");
-      try {
-        var flusso = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" }
-        });
-        document.getElementById("video").srcObject = flusso;
-        messaggio.textContent = "Fotocamera attiva.";
-      } catch (errore) {
-        messaggio.textContent = "Errore: " + errore.name;
+    var stato = document.getElementById("stato");
+    var lettore = null;
+
+    document.getElementById("avvia").addEventListener("click", function () {
+      if (typeof ZXing === "undefined") {
+        stato.textContent = "Errore: libreria non caricata. Controlla la connessione.";
+        return;
       }
+      if (lettore) { lettore.reset(); }
+
+      var hints = new Map();
+      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+        ZXing.BarcodeFormat.DATA_MATRIX,
+        ZXing.BarcodeFormat.QR_CODE,
+        ZXing.BarcodeFormat.CODE_128,
+        ZXing.BarcodeFormat.CODE_39,
+        ZXing.BarcodeFormat.EAN_13,
+        ZXing.BarcodeFormat.EAN_8,
+        ZXing.BarcodeFormat.UPC_A
+      ]);
+      hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+
+      lettore = new ZXing.BrowserMultiFormatReader(hints);
+      stato.textContent = "Fotocamera attiva: inquadra un codice.";
+
+      lettore.decodeFromConstraints(
+        { video: { facingMode: "environment" } },
+        "video",
+        function (risultato, errore) {
+          if (risultato) {
+            var testo = risultato.getText().replace(/\u001d/g, "<GS>");
+            document.getElementById("tipo").textContent = ZXing.BarcodeFormat[risultato.getBarcodeFormat()];
+            document.getElementById("contenuto").textContent = testo;
+            stato.textContent = "Codice letto.";
+          }
+        }
+      ).catch(function (e) {
+        stato.textContent = "Errore: " + e.name;
+      });
+    });
+
+    document.getElementById("ferma").addEventListener("click", function () {
+      if (lettore) { lettore.reset(); }
+      stato.textContent = "Lettura ferma.";
     });
   </script>
 </body>
