@@ -24,6 +24,7 @@
     .insc { background: #fff3c4; }
     .badge { font-weight: bold; }
     .piccolo { font-size: 14px; padding: 6px 12px; }
+    .attenzione { background: #ffd6d6; }
     #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
   </style>
 </head>
@@ -86,6 +87,16 @@
 
   <div id="inventario">
     <h2>Inventario</h2>
+    <div id="boxBackup" class="voce">
+      <div id="infoBackup" style="font-weight:bold"></div>
+      <div style="text-align:center">
+        <button id="esportaCsv" class="piccolo">Esporta CSV (Excel)</button>
+        <button id="creaBackup" class="piccolo">Copia di sicurezza</button>
+        <button id="ripristina" class="piccolo">Ripristina da copia</button>
+      </div>
+      <input id="fileRipristino" type="file" accept=".json,application/json" style="display:none">
+      <p id="msgBackup" class="nota"></p>
+    </div>
     <input id="cerca" type="text" placeholder="Cerca per marca, modello, volume, REF, lotto, seriale...">
     <p id="conteggio" class="nota"></p>
     <div id="elenco"></div>
@@ -97,6 +108,16 @@
     var VARIABILI = { "10": 20, "21": 20, "30": 8, "240": 30, "241": 30, "37": 8 };
 
     function interpretaGS1(testo) {
+      // Forma con le parentesi, ad esempio (01)04046745041010(17)290630(21)2407170526
+      if (/^\s*\(\d{2,4}\)/.test(testo)) {
+        var campiP = {};
+        var rx = /\((\d{2,4})\)([^()]*)/g;
+        var m;
+        while ((m = rx.exec(testo)) !== null) {
+          campiP[m[1]] = m[2].replace(/<GS>/g, "").replace(/\u001d/g, "").trim();
+        }
+        return { campi: campiP, sconosciuti: [] };
+      }
       var t = testo.replace(/<GS>/g, "\u001d");
       if (t.indexOf("]d2") === 0) { t = t.substring(3); }
       var campi = {};
@@ -216,7 +237,7 @@
         document.getElementById(id).style.display = (id === nome) ? "block" : "none";
       });
       if (nome !== "lettura") { fermaFotocamera(); }
-      if (nome === "inventario") { disegnaInventario(); }
+      if (nome === "inventario") { disegnaInventario(); aggiornaInfoBackup(); }
     }
 
     // ---- Salvataggio ----
@@ -324,11 +345,137 @@
           if (confirm("Eliminare questa confezione dall'inventario?")) {
             await eliminaRecord(r.chiave);
             disegnaInventario();
+            aggiornaInfoBackup();
           }
         });
         box.appendChild(del);
         elenco.appendChild(box);
       });
+    }
+
+
+    // ---- Esportazione CSV e copia di sicurezza ----
+    var COLONNE = [
+      ["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"],
+      ["profilo", "Profilo"], ["superficie", "Superficie"], ["ref", "REF"],
+      ["gtin", "GTIN (UDI-DI)"], ["lotto", "Lotto"], ["seriale", "Seriale"],
+      ["scadenza", "Scadenza"], ["creato", "Inserito il"]
+    ];
+
+    function cellaCSV(v) {
+      var t = String(v === undefined || v === null ? "" : v);
+      if (/^[=+\-@]/.test(t)) { t = "'" + t; }
+      return '"' + t.replace(/"/g, '""') + '"';
+    }
+
+    function generaCSV(registri) {
+      var righe = [COLONNE.map(function (c) { return cellaCSV(c[1]); }).join(";")];
+      registri.forEach(function (r) {
+        righe.push(COLONNE.map(function (c) { return cellaCSV(r[c[0]]); }).join(";"));
+      });
+      return "\uFEFF" + righe.join("\r\n");
+    }
+
+    function creaTestoBackup(registri) {
+      return JSON.stringify({
+        app: "protesi-manager", versione: 1,
+        creato: new Date().toISOString(), protesi: registri
+      }, null, 1);
+    }
+
+    async function ripristinaDaTesto(testo) {
+      var dati;
+      try { dati = JSON.parse(testo); } catch (e) { throw new Error("Il file non è una copia di sicurezza valida."); }
+      if (!dati || dati.app !== "protesi-manager" || !Array.isArray(dati.protesi)) {
+        throw new Error("Il file non è una copia di sicurezza di Protesi Manager.");
+      }
+      var aggiunti = 0, saltati = 0;
+      for (var i = 0; i < dati.protesi.length; i++) {
+        var r = dati.protesi[i];
+        if (!r || typeof r.chiave !== "string") { saltati++; continue; }
+        try { await salvaRecord(r); aggiunti++; }
+        catch (e) { saltati++; }
+      }
+      return { aggiunti: aggiunti, saltati: saltati };
+    }
+
+    function dataFile() { return oggiTesto(); }
+
+    function scarica(nomeFile, contenuto, tipo) {
+      var blob = new Blob([contenuto], { type: tipo });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = nomeFile;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    }
+
+    function leggiUltimoBackup() {
+      try { return localStorage.getItem("ultimoBackup") || ""; } catch (e) { return ""; }
+    }
+    function segnaBackup() {
+      try { localStorage.setItem("ultimoBackup", new Date().toISOString()); } catch (e) {}
+    }
+
+    async function aggiornaInfoBackup() {
+      var box = document.getElementById("boxBackup");
+      var info = document.getElementById("infoBackup");
+      var n = 0;
+      try { n = (await leggiTutti()).length; } catch (e) {}
+      var u = leggiUltimoBackup();
+      var giorni = u ? Math.floor((Date.now() - new Date(u).getTime()) / 86400000) : null;
+      var testo;
+      box.className = "voce";
+      if (n === 0) {
+        testo = "Archivio vuoto.";
+      } else if (giorni === null) {
+        testo = "ATTENZIONE: " + n + " confezioni, nessuna copia di sicurezza fatta su questo dispositivo.";
+        box.className += " attenzione";
+      } else if (giorni > 7) {
+        testo = "ATTENZIONE: ultima copia di sicurezza " + giorni + " giorni fa.";
+        box.className += " attenzione";
+      } else {
+        testo = "Ultima copia di sicurezza: " + dataItaliana(u.substring(0, 10)) + ".";
+      }
+      info.textContent = testo;
+    }
+
+    async function azioneEsportaCsv() {
+      var msg = document.getElementById("msgBackup");
+      var tutti = await leggiTutti();
+      if (tutti.length === 0) { msg.textContent = "Non c'è niente da esportare."; return; }
+      tutti.sort(function (a, b) { return (a.scadenza || "9999") < (b.scadenza || "9999") ? -1 : 1; });
+      scarica("protesi-" + dataFile() + ".csv", generaCSV(tutti), "text/csv;charset=utf-8");
+      msg.textContent = "File CSV creato (" + tutti.length + " righe). Cercalo nei download del dispositivo.";
+    }
+
+    async function azioneBackup() {
+      var msg = document.getElementById("msgBackup");
+      var tutti = await leggiTutti();
+      if (tutti.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
+      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti), "application/json");
+      segnaBackup();
+      aggiornaInfoBackup();
+      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
+    }
+
+    function azioneRipristino(file) {
+      var msg = document.getElementById("msgBackup");
+      if (!file) { return; }
+      var lettore = new FileReader();
+      lettore.onload = async function () {
+        try {
+          var esito = await ripristinaDaTesto(String(lettore.result));
+          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide. I dati esistenti non sono stati modificati.";
+          disegnaInventario();
+        } catch (e) {
+          msg.textContent = "Errore: " + e.message;
+        }
+      };
+      lettore.onerror = function () { msg.textContent = "Errore nella lettura del file."; };
+      lettore.readAsText(file);
     }
 
     // ---- Fotocamera e lettura ----
@@ -404,6 +551,17 @@
     document.getElementById("navScansiona").addEventListener("click", function () { mostraSezione("lettura"); });
     document.getElementById("navInventario").addEventListener("click", function () { mostraSezione("inventario"); });
     document.getElementById("cerca").addEventListener("input", disegnaInventario);
+    document.getElementById("esportaCsv").addEventListener("click", azioneEsportaCsv);
+    document.getElementById("creaBackup").addEventListener("click", azioneBackup);
+    document.getElementById("ripristina").addEventListener("click", function () {
+      document.getElementById("fileRipristino").click();
+    });
+    document.getElementById("fileRipristino").addEventListener("change", function (ev) {
+      azioneRipristino(ev.target.files[0]);
+      ev.target.value = "";
+    });
+    // chiede al browser di non cancellare i dati (può rifiutare)
+    try { if (navigator.storage && navigator.storage.persist) { navigator.storage.persist(); } } catch (e) {}
   </script>
 </body>
 </html>
