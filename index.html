@@ -51,7 +51,7 @@
   </div>
 
   <div id="verifica">
-    <h2>Verifica dei dati</h2>
+    <h2 id="titoloVerifica">Verifica dei dati</h2>
     <p class="nota">Verde = letto dal codice. Azzurro = preso dal catalogo (confrontalo con l'etichetta). Giallo = da compilare a mano. Controlla tutto e correggi se serve. Premi Salva solo dopo aver controllato.</p>
     <p class="nota">Tipo di codice: <span id="tipoCodice"></span></p>
     <p id="notaCatalogo" class="nota" style="font-weight:bold"></p>
@@ -227,6 +227,9 @@
     }
 
     async function mostraVerifica(formato, testo) {
+      inModifica = null;
+      document.getElementById("titoloVerifica").textContent = "Verifica dei dati";
+      document.getElementById("salva").textContent = "Salva";
       var r = interpretaGS1(testo);
       imposta("gtin", r.campi["01"]);
       imposta("scadenza", r.campi["17"] ? dataGS1(r.campi["17"]) : "");
@@ -375,11 +378,40 @@
 
     // ---- Navigazione tra le schermate ----
     function mostraSezione(nome) {
+      if (nome !== "verifica") { inModifica = null; }
       ["lettura", "verifica", "inventario"].forEach(function (id) {
         document.getElementById(id).style.display = (id === nome) ? "block" : "none";
       });
       if (nome !== "lettura") { fermaFotocamera(); }
       if (nome === "inventario") { disegnaInventario(); aggiornaInfoBackup(); }
+    }
+
+    // ---- Modifica di una confezione già salvata ----
+    var inModifica = null;
+
+    async function aggiornaRecord(record) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("protesi", "readwrite").objectStore("protesi").put(record);
+        rich.onsuccess = function () { ok(); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function modificaRecord(r) {
+      var campi = ["gtin", "scadenza", "lotto", "seriale", "ref", "marca", "modello", "volume", "profilo", "superficie"];
+      campi.forEach(function (c) { imposta(c, r[c]); });
+      document.getElementById("tipoCodice").textContent = "confezione già salvata";
+      document.getElementById("grezzo").textContent = "(modifica di una confezione già salvata)";
+      document.getElementById("altri").textContent = "";
+      document.getElementById("msgSalva").textContent = "";
+      document.getElementById("notaCatalogo").textContent = "Stai modificando una confezione già salvata. Correggi i campi sbagliati e premi Salva modifiche.";
+      document.getElementById("titoloVerifica").textContent = "Modifica confezione";
+      document.getElementById("salva").textContent = "Salva modifiche";
+      try { await caricaMarche(); } catch (e) { costruisciMenuMarca(); }
+      sincronizzaMarca();
+      mostraSezione("verifica");
+      inModifica = r;
     }
 
     // ---- Salvataggio ----
@@ -404,15 +436,29 @@
         return;
       }
       r.chiave = [r.gtin, r.ref, r.lotto, r.seriale].join("|");
-      r.creato = new Date().toISOString();
+      var vecchio = inModifica;
+      r.creato = vecchio ? (vecchio.creato || new Date().toISOString()) : new Date().toISOString();
+      if (vecchio) { r.modificato = new Date().toISOString(); }
       try {
-        await salvaRecord(r);
+        if (vecchio) {
+          if (r.chiave === vecchio.chiave) { await aggiornaRecord(r); }
+          else { await salvaRecord(r); await eliminaRecord(vecchio.chiave); }
+        } else {
+          await salvaRecord(r);
+        }
         try { await aggiornaCatalogo(r); } catch (e2) {}
-        mostraSezione("lettura");
-        stato.textContent = "Salvato: " + (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "");
+        if (vecchio) {
+          mostraSezione("inventario");
+          document.getElementById("msgBackup").textContent = "Modifica salvata. Ricorda di rifare la copia di sicurezza.";
+        } else {
+          mostraSezione("lettura");
+          stato.textContent = "Salvato: " + (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "");
+        }
       } catch (e) {
         if (e && e.name === "ConstraintError") {
-          msg.textContent = "Questa confezione è già presente nell'inventario (stessi GTIN, REF, lotto e seriale). Non è stata salvata di nuovo.";
+          msg.textContent = vecchio
+            ? "Esiste già un'altra confezione con gli stessi GTIN, REF, lotto e seriale. Modifica non salvata."
+            : "Questa confezione è già presente nell'inventario (stessi GTIN, REF, lotto e seriale). Non è stata salvata di nuovo.";
         } else {
           msg.textContent = "Errore nel salvataggio: " + (e && e.name);
         }
@@ -482,6 +528,10 @@
         if (stato2) {
           var b = document.createElement("div"); b.className = "badge"; b.textContent = stato2; box.appendChild(b);
         }
+        var mod = document.createElement("button");
+        mod.className = "piccolo"; mod.textContent = "Modifica";
+        mod.addEventListener("click", function () { modificaRecord(r); });
+        box.appendChild(mod);
         var del = document.createElement("button");
         del.className = "piccolo"; del.textContent = "Elimina";
         del.addEventListener("click", async function () {
@@ -697,6 +747,7 @@
     });
 
     document.getElementById("altro").addEventListener("click", function () {
+      if (inModifica) { mostraSezione("inventario"); return; }
       mostraSezione("lettura");
       stato.textContent = "Premi Avvia lettura.";
     });
