@@ -118,9 +118,10 @@
       <select id="szMarcaSel"></select>
       <input id="szMarca" type="text" placeholder="Scrivi la marca" style="display:none">
       <label>Modello</label>
-      <input id="szModello" type="text">
-      <label>Volume in cc</label>
-      <input id="szVolume" type="text" inputmode="numeric">
+      <input id="szModello" type="text" list="szModelli">
+      <datalist id="szModelli"></datalist>
+      <label>Volume in cc <span class="nota">(anche più volumi insieme: 300 350 400)</span></label>
+      <input id="szVolume" type="text">
       <label>Stato</label>
       <select id="szStato">
         <option value="nuovo">Nuovo</option>
@@ -531,6 +532,7 @@
         elenco.textContent = "Errore nella lettura dei sizer: " + (e && e.name);
         return;
       }
+      aggiornaSuggerimentiModello();
       var tot = { nuovo: 0, utilizzato: 0, risterilizzato: 0 };
       tutti.forEach(function (r) { if (tot[r.stato] !== undefined) { tot[r.stato] += r.quantita; } });
       document.getElementById("szRiepilogo").textContent =
@@ -581,12 +583,27 @@
           return n;
         }
         var destinazione = r.stato === "utilizzato" ? "risterilizzato" : "utilizzato";
-        bottone(destinazione === "utilizzato" ? "Segna come utilizzato" : "Segna come risterilizzato", async function () {
-          var n = chiediQuantita("Quanti sizer vuoi segnare come " + destinazione + "?", r.quantita);
-          if (n === null) { return; }
-          try { await spostaSizer(r.chiave, destinazione, n); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+        bottone("+1", async function () {
+          try { await impostaQuantitaSizer(r.chiave, r.quantita + 1); } catch (e) { alert("Operazione non riuscita: " + e.message); }
           disegnaSizer();
         });
+        bottone("-1", async function () {
+          if (r.quantita === 1 && !confirm("È l'ultimo: eliminare questa riga?")) { return; }
+          try { await impostaQuantitaSizer(r.chiave, r.quantita - 1); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+          disegnaSizer();
+        });
+        bottone("Segna 1 " + destinazione, async function () {
+          try { await spostaSizer(r.chiave, destinazione, 1); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+          disegnaSizer();
+        });
+        if (r.quantita > 1) {
+          bottone("Segna altri " + destinazione + "...", async function () {
+            var n = chiediQuantita("Quanti sizer vuoi segnare come " + destinazione + "?", r.quantita);
+            if (n === null) { return; }
+            try { await spostaSizer(r.chiave, destinazione, n); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+            disegnaSizer();
+          });
+        }
         bottone("Correggi quantità", async function () {
           var t = prompt("Nuova quantità totale per questa riga (0 = elimina la riga):", String(r.quantita));
           if (t === null) { return; }
@@ -606,20 +623,44 @@
       });
     }
 
+    async function aggiornaSuggerimentiModello() {
+      var lista = document.getElementById("szModelli");
+      lista.textContent = "";
+      var tutti;
+      try { tutti = await leggiTuttiSizer(); } catch (e) { return; }
+      var marca = normSizer(document.getElementById("szMarca").value);
+      var visti = [];
+      tutti.forEach(function (r) {
+        if (marca && normSizer(r.marca) !== marca) { return; }
+        if (visti.indexOf(r.modello) === -1) { visti.push(r.modello); }
+      });
+      visti.sort();
+      visti.forEach(function (m) {
+        var o = document.createElement("option");
+        o.value = m;
+        lista.appendChild(o);
+      });
+    }
+
     async function azioneAggiungiSizer() {
       var msg = document.getElementById("szMsg");
-      var d = {
-        marca: document.getElementById("szMarca").value.trim(),
-        modello: document.getElementById("szModello").value.trim(),
-        volume: document.getElementById("szVolume").value.trim(),
-        stato: document.getElementById("szStato").value,
-        quantita: parseInt(document.getElementById("szQuantita").value, 10)
-      };
-      if (!d.marca || !d.modello || !d.volume) { msg.textContent = "Compila marca, modello e volume."; return; }
-      if (!(d.quantita >= 1)) { msg.textContent = "La quantità deve essere almeno 1."; return; }
+      var marca = document.getElementById("szMarca").value.trim();
+      var modello = document.getElementById("szModello").value.trim();
+      var stato = document.getElementById("szStato").value;
+      var quantita = parseInt(document.getElementById("szQuantita").value, 10);
+      var volumi = document.getElementById("szVolume").value.split(/[\s,;]+/).filter(function (v) { return v.length > 0; });
+      if (!marca || !modello || volumi.length === 0) { msg.textContent = "Compila marca, modello e almeno un volume."; return; }
+      if (!volumi.every(function (v) { return /^\d+([.,]\d+)?$/.test(v); })) {
+        msg.textContent = "I volumi devono essere numeri (ad esempio 300 oppure 300 350 400).";
+        return;
+      }
+      if (!(quantita >= 1)) { msg.textContent = "La quantità deve essere almeno 1."; return; }
       try {
-        await aggiungiSizer(d);
-        msg.textContent = "Aggiunti " + d.quantita + " sizer: " + d.marca + " " + d.modello + " " + d.volume + " cc (" + d.stato + ").";
+        for (var i = 0; i < volumi.length; i++) {
+          await aggiungiSizer({ marca: marca, modello: modello, volume: volumi[i], stato: stato, quantita: quantita });
+        }
+        msg.textContent = "Aggiunti " + quantita + " per ogni volume (" + volumi.join(", ") + " cc): " + marca + " " + modello + " (" + stato + ").";
+        document.getElementById("szVolume").value = "";
         document.getElementById("szQuantita").value = "1";
         try { await caricaMarche(); } catch (e) {}
         disegnaSizer();
@@ -1068,6 +1109,7 @@
       } else {
         inp.value = sel.value; inp.style.display = "none";
       }
+      aggiornaSuggerimentiModello();
     });
     document.getElementById("cerca").addEventListener("input", disegnaInventario);
     document.getElementById("esportaCsv").addEventListener("click", azioneEsportaCsv);
