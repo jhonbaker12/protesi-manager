@@ -15,7 +15,7 @@
     .letto { background: #e3f6e3; }
     .mancante { background: #fff3c4; }
     .nota { font-weight: normal; font-size: 13px; color: #555; }
-    #verifica, #inventario { display: none; }
+    #verifica, #inventario, #sizer { display: none; }
     nav { text-align: center; }
     nav button { font-size: 16px; padding: 8px 16px; }
     .voce { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-top: 10px; }
@@ -32,11 +32,12 @@
 </head>
 <body>
   <h1>Protesi Manager</h1>
-  <p style="text-align:center">Fase 1 - lettura, verifica e inventario</p>
+  <p style="text-align:center">Fasi 1 e 2 - protesi e sizer</p>
 
   <nav>
     <button id="navScansiona">Scansiona</button>
     <button id="navInventario">Inventario</button>
+    <button id="navSizer">Sizer</button>
   </nav>
 
   <div id="lettura">
@@ -108,6 +109,35 @@
     <div id="elenco"></div>
   </div>
 
+  <div id="sizer">
+    <h2>Sizer</h2>
+    <p class="nota">I sizer si contano per quantità e non hanno un codice da leggere: si inseriscono a mano. Se aggiungi un sizer già presente (stessa marca, modello, volume e stato) la quantità si somma.</p>
+    <div class="voce">
+      <b>Aggiungi sizer</b>
+      <label>Marca</label>
+      <select id="szMarcaSel"></select>
+      <input id="szMarca" type="text" placeholder="Scrivi la marca" style="display:none">
+      <label>Modello</label>
+      <input id="szModello" type="text">
+      <label>Volume in cc</label>
+      <input id="szVolume" type="text" inputmode="numeric">
+      <label>Stato</label>
+      <select id="szStato">
+        <option value="nuovo">Nuovo</option>
+        <option value="utilizzato">Utilizzato</option>
+        <option value="risterilizzato">Risterilizzato</option>
+      </select>
+      <label>Quantità</label>
+      <input id="szQuantita" type="text" inputmode="numeric" value="1">
+      <p id="szMsg" class="nota" style="font-weight:bold"></p>
+      <div style="text-align:center"><button id="szAggiungi" style="background:#2e7d32; color:white">Aggiungi</button></div>
+    </div>
+    <div id="szRiepilogo" class="voce"></div>
+    <div style="text-align:center"><button id="szCsv" class="piccolo">Esporta CSV sizer</button></div>
+    <input id="szCerca" type="text" placeholder="Cerca per marca, modello, volume, stato...">
+    <div id="szElenco"></div>
+  </div>
+
   <script>
     // ---- Interpretazione del codice GS1 (UDI) ----
     var FISSI = { "01": 14, "02": 14, "11": 6, "13": 6, "15": 6, "17": 6 };
@@ -174,19 +204,24 @@
     }
 
     function costruisciMenuMarca() {
-      var sel = document.getElementById("marcaSel");
-      sel.textContent = "";
-      var primo = document.createElement("option");
-      primo.value = ""; primo.textContent = "- scegli la marca -";
-      sel.appendChild(primo);
-      elencoMarche().forEach(function (m) {
-        var o = document.createElement("option");
-        o.value = m; o.textContent = m;
-        sel.appendChild(o);
+      ["marcaSel", "szMarcaSel"].forEach(function (id) {
+        var sel = document.getElementById(id);
+        var precedente = sel.value;
+        sel.textContent = "";
+        var primo = document.createElement("option");
+        primo.value = ""; primo.textContent = "- scegli la marca -";
+        sel.appendChild(primo);
+        elencoMarche().forEach(function (m) {
+          var o = document.createElement("option");
+          o.value = m; o.textContent = m;
+          sel.appendChild(o);
+        });
+        var altra = document.createElement("option");
+        altra.value = "__altra"; altra.textContent = "Altra marca (scrivi)...";
+        sel.appendChild(altra);
+        var esiste = Array.prototype.some.call(sel.options, function (o) { return o.value === precedente; });
+        if (precedente && esiste) { sel.value = precedente; }
       });
-      var altra = document.createElement("option");
-      altra.value = "__altra"; altra.textContent = "Altra marca (scrivi)...";
-      sel.appendChild(altra);
     }
 
     function sincronizzaMarca() {
@@ -207,7 +242,7 @@
 
     async function caricaMarche() {
       var trovate = [];
-      var sorgenti = (await leggiTutti()).concat(await leggiTuttiModelli());
+      var sorgenti = (await leggiTutti()).concat(await leggiTuttiModelli()).concat(await leggiTuttiSizer());
       sorgenti.forEach(function (r) {
         var m = (r.marca || "").trim();
         if (!m) { return; }
@@ -280,7 +315,7 @@
     function apriDB() {
       if (dbPromessa) { return dbPromessa; }
       dbPromessa = new Promise(function (ok, no) {
-        var rich = indexedDB.open("protesi-manager", 2);
+        var rich = indexedDB.open("protesi-manager", 3);
         rich.onupgradeneeded = function () {
           var db = rich.result;
           if (!db.objectStoreNames.contains("protesi")) {
@@ -288,6 +323,9 @@
           }
           if (!db.objectStoreNames.contains("modelli")) {
             db.createObjectStore("modelli", { keyPath: "gtin" });
+          }
+          if (!db.objectStoreNames.contains("sizer")) {
+            db.createObjectStore("sizer", { keyPath: "chiave" });
           }
         };
         rich.onsuccess = function () { ok(rich.result); };
@@ -376,14 +414,229 @@
       }
     }
 
+    // ---- Sizer (gestiti per quantità) ----
+    var STATI_SIZER = ["nuovo", "utilizzato", "risterilizzato"];
+
+    function normSizer(t) { return String(t === undefined || t === null ? "" : t).trim().toLowerCase(); }
+    function chiaveSizer(marca, modello, volume, stato) {
+      return [marca, modello, volume, stato].map(normSizer).join("|");
+    }
+
+    async function leggiTuttiSizer() {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("sizer", "readonly").objectStore("sizer").getAll();
+        rich.onsuccess = function () { ok(rich.result); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function aggiungiSizer(d) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var tx = db.transaction("sizer", "readwrite");
+        var st = tx.objectStore("sizer");
+        var ch = chiaveSizer(d.marca, d.modello, d.volume, d.stato);
+        var g = st.get(ch);
+        g.onsuccess = function () {
+          var rec = g.result || { chiave: ch, marca: d.marca, modello: d.modello, volume: d.volume, stato: d.stato, quantita: 0 };
+          rec.quantita = (rec.quantita || 0) + d.quantita;
+          rec.aggiornato = new Date().toISOString();
+          st.put(rec);
+        };
+        tx.oncomplete = function () { ok(); };
+        tx.onerror = function () { no(tx.error); };
+        tx.onabort = function () { no(tx.error || new Error("Operazione annullata")); };
+      });
+    }
+
+    async function impostaQuantitaSizer(chiave, q) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var tx = db.transaction("sizer", "readwrite");
+        var st = tx.objectStore("sizer");
+        var g = st.get(chiave);
+        g.onsuccess = function () {
+          var rec = g.result;
+          if (!rec) { tx.abort(); return; }
+          if (q <= 0) { st.delete(chiave); }
+          else { rec.quantita = q; rec.aggiornato = new Date().toISOString(); st.put(rec); }
+        };
+        tx.oncomplete = function () { ok(); };
+        tx.onabort = function () { no(tx.error || new Error("Operazione annullata")); };
+      });
+    }
+
+    async function spostaSizer(chiave, nuovoStato, n) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var tx = db.transaction("sizer", "readwrite");
+        var st = tx.objectStore("sizer");
+        var g = st.get(chiave);
+        g.onsuccess = function () {
+          var src = g.result;
+          if (!src || src.stato === nuovoStato || n < 1 || n > src.quantita) { tx.abort(); return; }
+          var chD = chiaveSizer(src.marca, src.modello, src.volume, nuovoStato);
+          var gd = st.get(chD);
+          gd.onsuccess = function () {
+            var adesso = new Date().toISOString();
+            var dest = gd.result || { chiave: chD, marca: src.marca, modello: src.modello, volume: src.volume, stato: nuovoStato, quantita: 0 };
+            dest.quantita += n; dest.aggiornato = adesso; st.put(dest);
+            src.quantita -= n;
+            if (src.quantita === 0) { st.delete(chiave); }
+            else { src.aggiornato = adesso; st.put(src); }
+          };
+        };
+        tx.oncomplete = function () { ok(); };
+        tx.onabort = function () { no(tx.error || new Error("Quantità non valida")); };
+      });
+    }
+
+    async function eliminaSizer(chiave) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("sizer", "readwrite").objectStore("sizer").delete(chiave);
+        rich.onsuccess = function () { ok(); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function aggiungiSizerSeAssente(rec) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("sizer", "readwrite").objectStore("sizer").add(rec);
+        rich.onsuccess = function () { ok(true); };
+        rich.onerror = function (ev) { ev.preventDefault(); ok(false); };
+      });
+    }
+
+    function generaCSVSizer(righe) {
+      var colonne = [["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"], ["stato", "Stato"], ["quantita", "Quantità"], ["aggiornato", "Aggiornato il"]];
+      var out = [colonne.map(function (c) { return cellaCSV(c[1]); }).join(";")];
+      righe.forEach(function (r) {
+        out.push(colonne.map(function (c) { return cellaCSV(r[c[0]]); }).join(";"));
+      });
+      return "\uFEFF" + out.join("\r\n");
+    }
+
+    async function apriSezioneSizer() {
+      try { await caricaMarche(); } catch (e) { costruisciMenuMarca(); }
+      disegnaSizer();
+    }
+
+    async function disegnaSizer() {
+      var elenco = document.getElementById("szElenco");
+      var tutti;
+      try { tutti = await leggiTuttiSizer(); } catch (e) {
+        elenco.textContent = "Errore nella lettura dei sizer: " + (e && e.name);
+        return;
+      }
+      var tot = { nuovo: 0, utilizzato: 0, risterilizzato: 0 };
+      tutti.forEach(function (r) { if (tot[r.stato] !== undefined) { tot[r.stato] += r.quantita; } });
+      document.getElementById("szRiepilogo").textContent =
+        "Totale sizer - Nuovi: " + tot.nuovo + "   Utilizzati: " + tot.utilizzato + "   Risterilizzati: " + tot.risterilizzato +
+        "   |   Disponibili (nuovi + risterilizzati): " + (tot.nuovo + tot.risterilizzato);
+
+      var filtro = document.getElementById("szCerca").value.trim().toLowerCase();
+      var visibili = tutti.filter(function (r) {
+        if (!filtro) { return true; }
+        var testo = [r.marca, r.modello, r.volume, r.stato].join(" ").toLowerCase();
+        return filtro.split(/\s+/).every(function (p) { return testo.indexOf(p) !== -1; });
+      });
+      visibili.sort(function (a, b) {
+        var ka = [a.marca, a.modello].join(" ").toLowerCase(), kb = [b.marca, b.modello].join(" ").toLowerCase();
+        if (ka !== kb) { return ka < kb ? -1 : 1; }
+        var va = parseFloat(a.volume) || 0, vb = parseFloat(b.volume) || 0;
+        if (va !== vb) { return va - vb; }
+        return STATI_SIZER.indexOf(a.stato) - STATI_SIZER.indexOf(b.stato);
+      });
+      elenco.textContent = "";
+      if (visibili.length === 0) {
+        var vuoto = document.createElement("p");
+        vuoto.className = "nota"; vuoto.textContent = tutti.length === 0 ? "Nessun sizer inserito." : "Nessun risultato.";
+        elenco.appendChild(vuoto);
+        return;
+      }
+      visibili.forEach(function (r) {
+        var box = document.createElement("div");
+        box.className = "voce" + (r.stato === "utilizzato" ? " insc" : "");
+        var titolo = document.createElement("b");
+        titolo.textContent = r.marca + " " + r.modello + " " + (r.volume ? r.volume + " cc" : "");
+        box.appendChild(titolo);
+        var riga = document.createElement("div");
+        riga.textContent = "Stato: " + r.stato + "   -   Quantità: " + r.quantita;
+        box.appendChild(riga);
+
+        function bottone(testo, azione) {
+          var b = document.createElement("button");
+          b.className = "piccolo"; b.textContent = testo;
+          b.addEventListener("click", azione);
+          box.appendChild(b);
+        }
+        function chiediQuantita(domanda, massimo) {
+          var t = prompt(domanda + " (massimo " + massimo + ")", "1");
+          if (t === null) { return null; }
+          var n = parseInt(t, 10);
+          if (!(n >= 1 && n <= massimo)) { alert("Quantità non valida."); return null; }
+          return n;
+        }
+        var destinazione = r.stato === "utilizzato" ? "risterilizzato" : "utilizzato";
+        bottone(destinazione === "utilizzato" ? "Segna come utilizzato" : "Segna come risterilizzato", async function () {
+          var n = chiediQuantita("Quanti sizer vuoi segnare come " + destinazione + "?", r.quantita);
+          if (n === null) { return; }
+          try { await spostaSizer(r.chiave, destinazione, n); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+          disegnaSizer();
+        });
+        bottone("Correggi quantità", async function () {
+          var t = prompt("Nuova quantità totale per questa riga (0 = elimina la riga):", String(r.quantita));
+          if (t === null) { return; }
+          var q = parseInt(t, 10);
+          if (!(q >= 0)) { alert("Quantità non valida."); return; }
+          if (q === 0 && !confirm("Eliminare questa riga?")) { return; }
+          try { await impostaQuantitaSizer(r.chiave, q); } catch (e) { alert("Operazione non riuscita: " + e.message); }
+          disegnaSizer();
+        });
+        bottone("Elimina", async function () {
+          if (confirm("Eliminare questa riga di sizer?")) {
+            await eliminaSizer(r.chiave);
+            disegnaSizer();
+          }
+        });
+        elenco.appendChild(box);
+      });
+    }
+
+    async function azioneAggiungiSizer() {
+      var msg = document.getElementById("szMsg");
+      var d = {
+        marca: document.getElementById("szMarca").value.trim(),
+        modello: document.getElementById("szModello").value.trim(),
+        volume: document.getElementById("szVolume").value.trim(),
+        stato: document.getElementById("szStato").value,
+        quantita: parseInt(document.getElementById("szQuantita").value, 10)
+      };
+      if (!d.marca || !d.modello || !d.volume) { msg.textContent = "Compila marca, modello e volume."; return; }
+      if (!(d.quantita >= 1)) { msg.textContent = "La quantità deve essere almeno 1."; return; }
+      try {
+        await aggiungiSizer(d);
+        msg.textContent = "Aggiunti " + d.quantita + " sizer: " + d.marca + " " + d.modello + " " + d.volume + " cc (" + d.stato + ").";
+        document.getElementById("szQuantita").value = "1";
+        try { await caricaMarche(); } catch (e) {}
+        disegnaSizer();
+      } catch (e) {
+        msg.textContent = "Errore nel salvataggio: " + (e && e.name);
+      }
+    }
+
     // ---- Navigazione tra le schermate ----
     function mostraSezione(nome) {
       if (nome !== "verifica") { inModifica = null; }
-      ["lettura", "verifica", "inventario"].forEach(function (id) {
+      ["lettura", "verifica", "inventario", "sizer"].forEach(function (id) {
         document.getElementById(id).style.display = (id === nome) ? "block" : "none";
       });
       if (nome !== "lettura") { fermaFotocamera(); }
       if (nome === "inventario") { disegnaInventario(); aggiornaInfoBackup(); }
+      if (nome === "sizer") { apriSezioneSizer(); }
     }
 
     // ---- Modifica di una confezione già salvata ----
@@ -569,10 +822,10 @@
       return "\uFEFF" + righe.join("\r\n");
     }
 
-    function creaTestoBackup(registri, modelli) {
+    function creaTestoBackup(registri, modelli, sizer) {
       return JSON.stringify({
-        app: "protesi-manager", versione: 2,
-        creato: new Date().toISOString(), protesi: registri, modelli: modelli || []
+        app: "protesi-manager", versione: 3,
+        creato: new Date().toISOString(), protesi: registri, modelli: modelli || [], sizer: sizer || []
       }, null, 1);
     }
 
@@ -598,7 +851,16 @@
           }
         }
       }
-      return { aggiunti: aggiunti, saltati: saltati, modelliAggiunti: modelliAggiunti };
+      var sizerAggiunti = 0;
+      if (Array.isArray(dati.sizer)) {
+        for (var k = 0; k < dati.sizer.length; k++) {
+          var z = dati.sizer[k];
+          if (z && typeof z.chiave === "string" && typeof z.quantita === "number" && z.quantita >= 1) {
+            if (await aggiungiSizerSeAssente(z)) { sizerAggiunti++; }
+          }
+        }
+      }
+      return { aggiunti: aggiunti, saltati: saltati, modelliAggiunti: modelliAggiunti, sizerAggiunti: sizerAggiunti };
     }
 
     function dataFile() { return oggiTesto(); }
@@ -625,7 +887,10 @@
       var box = document.getElementById("boxBackup");
       var info = document.getElementById("infoBackup");
       var n = 0;
+      var ns = 0;
       try { n = (await leggiTutti()).length; } catch (e) {}
+      try { ns = (await leggiTuttiSizer()).length; } catch (e) {}
+      n = n + ns;
       var u = leggiUltimoBackup();
       var giorni = u ? Math.floor((Date.now() - new Date(u).getTime()) / 86400000) : null;
       var testo;
@@ -633,7 +898,7 @@
       if (n === 0) {
         testo = "Archivio vuoto.";
       } else if (giorni === null) {
-        testo = "ATTENZIONE: " + n + " confezioni, nessuna copia di sicurezza fatta su questo dispositivo.";
+        testo = "ATTENZIONE: " + n + " voci (confezioni e sizer), nessuna copia di sicurezza fatta su questo dispositivo.";
         box.className += " attenzione";
       } else if (giorni > 7) {
         testo = "ATTENZIONE: ultima copia di sicurezza " + giorni + " giorni fa.";
@@ -644,7 +909,7 @@
       info.textContent = testo;
       var nm = 0;
       try { nm = (await leggiTuttiModelli()).length; } catch (e) {}
-      document.getElementById("infoCatalogo").textContent = "Modelli nel catalogo: " + nm;
+      document.getElementById("infoCatalogo").textContent = "Modelli nel catalogo: " + nm + "   |   Righe di sizer: " + ns;
     }
 
     async function azioneEsportaCsv() {
@@ -660,11 +925,12 @@
       var msg = document.getElementById("msgBackup");
       var tutti = await leggiTutti();
       var modelli = await leggiTuttiModelli();
-      if (tutti.length === 0 && modelli.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
-      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti, modelli), "application/json");
+      var sizer = await leggiTuttiSizer();
+      if (tutti.length === 0 && modelli.length === 0 && sizer.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
+      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti, modelli, sizer), "application/json");
       segnaBackup();
       aggiornaInfoBackup();
-      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni, " + modelli.length + " modelli nel catalogo). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
+      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni, " + modelli.length + " modelli nel catalogo, " + sizer.length + " righe di sizer). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
     }
 
     function azioneRipristino(file) {
@@ -674,8 +940,9 @@
       lettore.onload = async function () {
         try {
           var esito = await ripristinaDaTesto(String(lettore.result));
-          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide, " + esito.modelliAggiunti + " modelli aggiunti al catalogo. I dati esistenti non sono stati modificati.";
+          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide, " + esito.modelliAggiunti + " modelli aggiunti al catalogo, " + esito.sizerAggiunti + " righe di sizer aggiunte. I dati esistenti non sono stati modificati.";
           disegnaInventario();
+          aggiornaInfoBackup();
         } catch (e) {
           msg.textContent = "Errore: " + e.message;
         }
@@ -783,6 +1050,25 @@
     });
     document.getElementById("navScansiona").addEventListener("click", function () { mostraSezione("lettura"); });
     document.getElementById("navInventario").addEventListener("click", function () { mostraSezione("inventario"); });
+    document.getElementById("navSizer").addEventListener("click", function () { mostraSezione("sizer"); });
+    document.getElementById("szAggiungi").addEventListener("click", azioneAggiungiSizer);
+    document.getElementById("szCerca").addEventListener("input", disegnaSizer);
+    document.getElementById("szCsv").addEventListener("click", async function () {
+      var righe = await leggiTuttiSizer();
+      var msg = document.getElementById("szMsg");
+      if (righe.length === 0) { msg.textContent = "Non c'è niente da esportare."; return; }
+      scarica("sizer-" + dataFile() + ".csv", generaCSVSizer(righe), "text/csv;charset=utf-8");
+      msg.textContent = "File CSV dei sizer creato (" + righe.length + " righe). Cercalo nei download del dispositivo.";
+    });
+    document.getElementById("szMarcaSel").addEventListener("change", function () {
+      var sel = document.getElementById("szMarcaSel");
+      var inp = document.getElementById("szMarca");
+      if (sel.value === "__altra") {
+        inp.value = ""; inp.style.display = "block"; inp.focus();
+      } else {
+        inp.value = sel.value; inp.style.display = "none";
+      }
+    });
     document.getElementById("cerca").addEventListener("input", disegnaInventario);
     document.getElementById("esportaCsv").addEventListener("click", azioneEsportaCsv);
     document.getElementById("creaBackup").addEventListener("click", azioneBackup);
