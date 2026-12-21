@@ -26,6 +26,7 @@
     .piccolo { font-size: 14px; padding: 6px 12px; }
     .attenzione { background: #ffd6d6; }
     .catalogo { background: #dbeafe; }
+    select { width: 100%; box-sizing: border-box; font-size: 18px; padding: 8px; margin-top: 4px; }
     #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
   </style>
 </head>
@@ -54,6 +55,7 @@
     <p class="nota">Verde = letto dal codice. Azzurro = preso dal catalogo (confrontalo con l'etichetta). Giallo = da compilare a mano. Controlla tutto e correggi se serve. Premi Salva solo dopo aver controllato.</p>
     <p class="nota">Tipo di codice: <span id="tipoCodice"></span></p>
     <p id="notaCatalogo" class="nota" style="font-weight:bold"></p>
+    <div style="text-align:center"><button id="ultima" class="piccolo">Riprendi dati dall'ultima confezione salvata</button></div>
 
     <label>GTIN (UDI-DI) <span class="nota">(01)</span></label>
     <input id="gtin" type="text" inputmode="numeric">
@@ -66,8 +68,9 @@
 
     <label>Codice REF <span class="nota">(da compilare a mano)</span></label>
     <input id="ref" type="text">
-    <label>Marca <span class="nota">(da compilare a mano)</span></label>
-    <input id="marca" type="text">
+    <label>Marca <span class="nota">(scegli dal menu)</span></label>
+    <select id="marcaSel"></select>
+    <input id="marca" type="text" placeholder="Scrivi la marca" style="display:none">
     <label>Modello <span class="nota">(da compilare a mano)</span></label>
     <input id="modello" type="text">
     <label>Volume in cc <span class="nota">(da compilare a mano)</span></label>
@@ -162,6 +165,60 @@
       return anno + "-" + String(mese).padStart(2, "0") + "-" + String(giorno).padStart(2, "0");
     }
 
+    // ---- Menu delle marche ----
+    var MARCHE_BASE = ["Polytech", "Mentor", "Motiva", "B-Lite"];
+    var marcheExtra = [];
+
+    function elencoMarche() {
+      return MARCHE_BASE.concat(marcheExtra);
+    }
+
+    function costruisciMenuMarca() {
+      var sel = document.getElementById("marcaSel");
+      sel.textContent = "";
+      var primo = document.createElement("option");
+      primo.value = ""; primo.textContent = "- scegli la marca -";
+      sel.appendChild(primo);
+      elencoMarche().forEach(function (m) {
+        var o = document.createElement("option");
+        o.value = m; o.textContent = m;
+        sel.appendChild(o);
+      });
+      var altra = document.createElement("option");
+      altra.value = "__altra"; altra.textContent = "Altra marca (scrivi)...";
+      sel.appendChild(altra);
+    }
+
+    function sincronizzaMarca() {
+      var inp = document.getElementById("marca");
+      var sel = document.getElementById("marcaSel");
+      var v = inp.value.trim();
+      var trovata = null;
+      elencoMarche().forEach(function (m) { if (m.toLowerCase() === v.toLowerCase()) { trovata = m; } });
+      if (!v) {
+        sel.value = ""; inp.style.display = "none";
+      } else if (trovata) {
+        sel.value = trovata; inp.value = trovata; inp.style.display = "none";
+      } else {
+        sel.value = "__altra"; inp.style.display = "block";
+      }
+      sel.className = inp.className;
+    }
+
+    async function caricaMarche() {
+      var trovate = [];
+      var sorgenti = (await leggiTutti()).concat(await leggiTuttiModelli());
+      sorgenti.forEach(function (r) {
+        var m = (r.marca || "").trim();
+        if (!m) { return; }
+        var giaPresente = MARCHE_BASE.concat(trovate).some(function (x) { return x.toLowerCase() === m.toLowerCase(); });
+        if (!giaPresente) { trovate.push(m); }
+      });
+      trovate.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+      marcheExtra = trovate;
+      costruisciMenuMarca();
+    }
+
     // ---- Schermata di verifica ----
     function imposta(id, valore) {
       var el = document.getElementById(id);
@@ -209,6 +266,8 @@
           notaCat.textContent = "Catalogo non disponibile: compila i campi a mano.";
         }
       }
+      try { await caricaMarche(); } catch (e) { costruisciMenuMarca(); }
+      sincronizzaMarca();
       mostraSezione("verifica");
     }
 
@@ -642,6 +701,32 @@
       stato.textContent = "Premi Avvia lettura.";
     });
     document.getElementById("salva").addEventListener("click", salvaDaModulo);
+    document.getElementById("marcaSel").addEventListener("change", function () {
+      var sel = document.getElementById("marcaSel");
+      var inp = document.getElementById("marca");
+      if (sel.value === "__altra") {
+        inp.value = ""; inp.className = "mancante"; inp.style.display = "block"; inp.focus();
+        sel.className = "mancante";
+      } else {
+        inp.value = sel.value; inp.className = ""; inp.style.display = "none";
+        sel.className = sel.value ? "" : "mancante";
+      }
+    });
+    document.getElementById("marca").addEventListener("input", function () {
+      this.className = "";
+    });
+    document.getElementById("ultima").addEventListener("click", async function () {
+      var nota = document.getElementById("notaCatalogo");
+      var tutti = await leggiTutti();
+      if (tutti.length === 0) { nota.textContent = "Non c'è ancora nessuna confezione salvata da cui riprendere i dati."; return; }
+      tutti.sort(function (a, b) { return (a.creato || "") < (b.creato || "") ? 1 : -1; });
+      var u = tutti[0];
+      ["marca", "modello", "profilo", "superficie"].forEach(function (c) {
+        if (u[c]) { var el = document.getElementById(c); el.value = u[c]; el.className = "catalogo"; }
+      });
+      sincronizzaMarca();
+      nota.textContent = "Ripresi marca, modello, profilo e superficie dall'ultima confezione salvata. Controlla che siano uguali all'etichetta e compila volume e REF.";
+    });
     document.getElementById("manuale").addEventListener("click", function () {
       mostraVerifica("inserimento manuale", "");
     });
@@ -657,6 +742,7 @@
       azioneRipristino(ev.target.files[0]);
       ev.target.value = "";
     });
+    costruisciMenuMarca();
     // chiede al browser di non cancellare i dati (può rifiutare)
     try { if (navigator.storage && navigator.storage.persist) { navigator.storage.persist(); } } catch (e) {}
   </script>
