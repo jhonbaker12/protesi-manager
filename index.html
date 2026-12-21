@@ -25,6 +25,7 @@
     .badge { font-weight: bold; }
     .piccolo { font-size: 14px; padding: 6px 12px; }
     .attenzione { background: #ffd6d6; }
+    .catalogo { background: #dbeafe; }
     #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
   </style>
 </head>
@@ -50,8 +51,9 @@
 
   <div id="verifica">
     <h2>Verifica dei dati</h2>
-    <p class="nota">Verde = letto dal codice. Giallo = non letto o da compilare a mano. Controlla tutto e correggi se serve. Premi Salva solo dopo aver controllato.</p>
+    <p class="nota">Verde = letto dal codice. Azzurro = preso dal catalogo (confrontalo con l'etichetta). Giallo = da compilare a mano. Controlla tutto e correggi se serve. Premi Salva solo dopo aver controllato.</p>
     <p class="nota">Tipo di codice: <span id="tipoCodice"></span></p>
+    <p id="notaCatalogo" class="nota" style="font-weight:bold"></p>
 
     <label>GTIN (UDI-DI) <span class="nota">(01)</span></label>
     <input id="gtin" type="text" inputmode="numeric">
@@ -89,6 +91,7 @@
     <h2>Inventario</h2>
     <div id="boxBackup" class="voce">
       <div id="infoBackup" style="font-weight:bold"></div>
+      <div id="infoCatalogo" class="nota"></div>
       <div style="text-align:center">
         <button id="esportaCsv" class="piccolo">Esporta CSV (Excel)</button>
         <button id="creaBackup" class="piccolo">Copia di sicurezza</button>
@@ -166,7 +169,7 @@
       el.className = valore ? "letto" : "mancante";
     }
 
-    function mostraVerifica(formato, testo) {
+    async function mostraVerifica(formato, testo) {
       var r = interpretaGS1(testo);
       imposta("gtin", r.campi["01"]);
       imposta("scadenza", r.campi["17"] ? dataGS1(r.campi["17"]) : "");
@@ -184,6 +187,28 @@
       if (r.sconosciuti.length > 0) { altri.push("Parte non riconosciuta: " + r.sconosciuti.join(" ")); }
       document.getElementById("altri").textContent = altri.length ? "Altri dati nel codice: " + altri.join(" | ") : "";
       document.getElementById("msgSalva").textContent = "";
+      var notaCat = document.getElementById("notaCatalogo");
+      notaCat.textContent = "";
+      var gtin = r.campi["01"];
+      if (gtin) {
+        try {
+          var m = await leggiModello(gtin);
+          if (m) {
+            CAMPI_MODELLO.forEach(function (c) {
+              if (m[c]) {
+                var el = document.getElementById(c);
+                el.value = m[c];
+                el.className = "catalogo";
+              }
+            });
+            notaCat.textContent = "Modello già presente nel catalogo: i campi azzurri sono stati compilati da lì. Confrontali con l'etichetta prima di salvare.";
+          } else {
+            notaCat.textContent = "Modello nuovo: compila i campi gialli. Dopo il salvataggio l'app lo ricorderà per le prossime confezioni.";
+          }
+        } catch (e) {
+          notaCat.textContent = "Catalogo non disponibile: compila i campi a mano.";
+        }
+      }
       mostraSezione("verifica");
     }
 
@@ -193,9 +218,15 @@
     function apriDB() {
       if (dbPromessa) { return dbPromessa; }
       dbPromessa = new Promise(function (ok, no) {
-        var rich = indexedDB.open("protesi-manager", 1);
+        var rich = indexedDB.open("protesi-manager", 2);
         rich.onupgradeneeded = function () {
-          rich.result.createObjectStore("protesi", { keyPath: "chiave" });
+          var db = rich.result;
+          if (!db.objectStoreNames.contains("protesi")) {
+            db.createObjectStore("protesi", { keyPath: "chiave" });
+          }
+          if (!db.objectStoreNames.contains("modelli")) {
+            db.createObjectStore("modelli", { keyPath: "gtin" });
+          }
         };
         rich.onsuccess = function () { ok(rich.result); };
         rich.onerror = function () { no(rich.error); };
@@ -229,6 +260,58 @@
         rich.onsuccess = function () { ok(); };
         rich.onerror = function () { no(rich.error); };
       });
+    }
+
+    // ---- Catalogo dei modelli (collegato al GTIN) ----
+    var CAMPI_MODELLO = ["ref", "marca", "modello", "volume", "profilo", "superficie"];
+
+    async function leggiModello(gtin) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("modelli", "readonly").objectStore("modelli").get(gtin);
+        rich.onsuccess = function () { ok(rich.result || null); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function leggiTuttiModelli() {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("modelli", "readonly").objectStore("modelli").getAll();
+        rich.onsuccess = function () { ok(rich.result); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function scriviModello(m) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("modelli", "readwrite").objectStore("modelli").put(m);
+        rich.onsuccess = function () { ok(); };
+        rich.onerror = function () { no(rich.error); };
+      });
+    }
+
+    async function aggiungiModelloSeAssente(m) {
+      var db = await apriDB();
+      return new Promise(function (ok, no) {
+        var rich = db.transaction("modelli", "readwrite").objectStore("modelli").add(m);
+        rich.onsuccess = function () { ok(true); };
+        rich.onerror = function (ev) { ev.preventDefault(); ok(false); };
+      });
+    }
+
+    async function aggiornaCatalogo(r) {
+      if (!r.gtin) { return; }
+      if (!r.marca && !r.modello && !r.volume) { return; }
+      var nuovo = { gtin: r.gtin };
+      CAMPI_MODELLO.forEach(function (c) { nuovo[c] = r[c] || ""; });
+      var esistente = await leggiModello(r.gtin);
+      if (!esistente) { await scriviModello(nuovo); return; }
+      var cambiato = CAMPI_MODELLO.some(function (c) { return (esistente[c] || "") !== nuovo[c]; });
+      if (cambiato && confirm("I dati di questo modello sono diversi da quelli nel catalogo. Aggiornare il catalogo con i nuovi dati?")) {
+        await scriviModello(nuovo);
+      }
     }
 
     // ---- Navigazione tra le schermate ----
@@ -265,6 +348,7 @@
       r.creato = new Date().toISOString();
       try {
         await salvaRecord(r);
+        try { await aggiornaCatalogo(r); } catch (e2) {}
         mostraSezione("lettura");
         stato.textContent = "Salvato: " + (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "");
       } catch (e) {
@@ -376,10 +460,10 @@
       return "\uFEFF" + righe.join("\r\n");
     }
 
-    function creaTestoBackup(registri) {
+    function creaTestoBackup(registri, modelli) {
       return JSON.stringify({
-        app: "protesi-manager", versione: 1,
-        creato: new Date().toISOString(), protesi: registri
+        app: "protesi-manager", versione: 2,
+        creato: new Date().toISOString(), protesi: registri, modelli: modelli || []
       }, null, 1);
     }
 
@@ -396,7 +480,16 @@
         try { await salvaRecord(r); aggiunti++; }
         catch (e) { saltati++; }
       }
-      return { aggiunti: aggiunti, saltati: saltati };
+      var modelliAggiunti = 0;
+      if (Array.isArray(dati.modelli)) {
+        for (var j = 0; j < dati.modelli.length; j++) {
+          var m = dati.modelli[j];
+          if (m && typeof m.gtin === "string" && m.gtin) {
+            if (await aggiungiModelloSeAssente(m)) { modelliAggiunti++; }
+          }
+        }
+      }
+      return { aggiunti: aggiunti, saltati: saltati, modelliAggiunti: modelliAggiunti };
     }
 
     function dataFile() { return oggiTesto(); }
@@ -440,6 +533,9 @@
         testo = "Ultima copia di sicurezza: " + dataItaliana(u.substring(0, 10)) + ".";
       }
       info.textContent = testo;
+      var nm = 0;
+      try { nm = (await leggiTuttiModelli()).length; } catch (e) {}
+      document.getElementById("infoCatalogo").textContent = "Modelli nel catalogo: " + nm;
     }
 
     async function azioneEsportaCsv() {
@@ -454,11 +550,12 @@
     async function azioneBackup() {
       var msg = document.getElementById("msgBackup");
       var tutti = await leggiTutti();
-      if (tutti.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
-      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti), "application/json");
+      var modelli = await leggiTuttiModelli();
+      if (tutti.length === 0 && modelli.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
+      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti, modelli), "application/json");
       segnaBackup();
       aggiornaInfoBackup();
-      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
+      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni, " + modelli.length + " modelli nel catalogo). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
     }
 
     function azioneRipristino(file) {
@@ -468,7 +565,7 @@
       lettore.onload = async function () {
         try {
           var esito = await ripristinaDaTesto(String(lettore.result));
-          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide. I dati esistenti non sono stati modificati.";
+          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide, " + esito.modelliAggiunti + " modelli aggiunti al catalogo. I dati esistenti non sono stati modificati.";
           disegnaInventario();
         } catch (e) {
           msg.textContent = "Errore: " + e.message;
