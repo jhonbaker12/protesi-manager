@@ -15,7 +15,8 @@
     .letto { background: #e3f6e3; }
     .mancante { background: #fff3c4; }
     .nota { font-weight: normal; font-size: 13px; color: #555; }
-    #verifica, #inventario, #sizer { display: none; }
+    #verifica, #inventario, #sizer, #utilizzi, #riepilogo { display: none; }
+    nav button { margin: 2px; }
     nav { text-align: center; }
     nav button { font-size: 16px; padding: 8px 16px; }
     .voce { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin-top: 10px; }
@@ -26,17 +27,20 @@
     .piccolo { font-size: 14px; padding: 6px 12px; }
     .attenzione { background: #ffd6d6; }
     .catalogo { background: #dbeafe; }
+    .chiuso { background: #eeeeee; color: #555; }
     select { width: 100%; box-sizing: border-box; font-size: 18px; padding: 8px; margin-top: 4px; }
     #grezzo { background: #eee; padding: 8px; word-break: break-all; font-size: 13px; }
   </style>
 </head>
 <body>
   <h1>Protesi Manager</h1>
-  <p style="text-align:center">Fasi 1 e 2 - protesi e sizer</p>
+  <p style="text-align:center">Protesi, sizer, conto deposito, utilizzi e reintegri (v4)</p>
 
   <nav>
     <button id="navScansiona">Scansiona</button>
     <button id="navInventario">Inventario</button>
+    <button id="navUtilizzi">Utilizzi</button>
+    <button id="navRiepilogo">Per REF</button>
     <button id="navSizer">Sizer</button>
   </nav>
 
@@ -67,7 +71,7 @@
     <label>Seriale <span class="nota">(21)</span></label>
     <input id="seriale" type="text">
 
-    <label>Codice REF <span class="nota">(da compilare a mano)</span></label>
+    <label>Codice REF <span class="nota">(obbligatorio: lo trovi sull'etichetta accanto a REF)</span></label>
     <input id="ref" type="text">
     <label>Marca <span class="nota">(scegli dal menu)</span></label>
     <select id="marcaSel"></select>
@@ -80,6 +84,41 @@
     <input id="profilo" type="text">
     <label>Superficie <span class="nota">(da compilare a mano)</span></label>
     <input id="superficie" type="text">
+
+    <h3>Dove si trova e a chi appartiene</h3>
+    <p id="notaUbic" class="nota" style="font-weight:bold"></p>
+    <label>Armadio</label>
+    <input id="armadio" type="text">
+    <label>Scaffale</label>
+    <input id="scaffale" type="text">
+    <label>Ripiano</label>
+    <input id="ripiano" type="text">
+    <label>Stato</label>
+    <select id="statoConf">
+      <option value="disponibile">Disponibile</option>
+      <option value="bloccato">Bloccata (non utilizzabile)</option>
+      <option value="impiantato">Impiantata</option>
+      <option value="aperto">Aperta, non impiantata</option>
+      <option value="restituito">Restituita al fornitore</option>
+    </select>
+    <div id="boxDataUso" style="display:none">
+      <label id="labelDataUso">Data e ora dell'impianto</label>
+      <input id="dataUso" type="datetime-local">
+    </div>
+    <label>Proprietà</label>
+    <select id="proprieta">
+      <option value="proprio">Di proprietà (acquistata)</option>
+      <option value="deposito">Conto deposito</option>
+    </select>
+    <div id="boxFornitore" style="display:none">
+      <label>Fornitore del conto deposito</label>
+      <input id="fornitore" type="text" list="listaFornitori">
+      <datalist id="listaFornitori"></datalist>
+    </div>
+    <div id="boxReintegro" class="voce" style="display:none; background:#fff3c4">
+      <label style="margin-top:0"><input type="checkbox" id="eReintegro" style="width:auto"> Registra come reintegro</label>
+      <div id="testoReintegro" class="nota"></div>
+    </div>
 
     <p id="altri" class="nota"></p>
     <p class="nota">Testo grezzo letto dal codice:</p>
@@ -104,9 +143,59 @@
       <input id="fileRipristino" type="file" accept=".json,application/json" style="display:none">
       <p id="msgBackup" class="nota"></p>
     </div>
-    <input id="cerca" type="text" placeholder="Cerca per marca, modello, volume, REF, lotto, seriale...">
+    <div id="segnalazioni" class="voce"></div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px">
+      <select id="fStato" style="flex:1; min-width:140px">
+        <option value="">Tutti gli stati</option>
+        <option value="disponibile">Disponibili</option>
+        <option value="bloccato">Bloccate</option>
+        <option value="impiantato">Impiantate</option>
+        <option value="aperto">Aperte, non impiantate</option>
+        <option value="restituito">Restituite</option>
+      </select>
+      <select id="fProprieta" style="flex:1; min-width:140px">
+        <option value="">Tutte le proprietà</option>
+        <option value="proprio">Di proprietà</option>
+        <option value="deposito">Conto deposito</option>
+      </select>
+      <select id="fScadenza" style="flex:1; min-width:140px">
+        <option value="">Tutte le scadenze</option>
+        <option value="scadute">Scadute</option>
+        <option value="90">Entro 90 giorni</option>
+        <option value="180">Entro 180 giorni</option>
+      </select>
+    </div>
+    <input id="cerca" type="text" placeholder="Cerca per marca, modello, volume, REF, lotto, seriale, armadio, fornitore...">
     <p id="conteggio" class="nota"></p>
     <div id="elenco"></div>
+  </div>
+
+  <div id="utilizzi">
+    <h2>Utilizzi e storico</h2>
+    <p class="nota">Registro permanente degli eventi: non si modifica e non si cancella. Ogni riga mostra data e ora reali, REF, lotto e seriale.</p>
+    <select id="uTipo">
+      <option value="impianto">Protesi impiantate</option>
+      <option value="aperto">Aperte, non impiantate</option>
+      <option value="reintegro">Reintegri ricevuti</option>
+      <option value="tutti">Tutti gli eventi</option>
+    </select>
+    <input id="uCerca" type="text" placeholder="Cerca per REF, lotto, seriale, marca, modello, fornitore...">
+    <p id="uConteggio" class="nota"></p>
+    <div style="text-align:center">
+      <button id="uCsvUtilizzi" class="piccolo">Esporta CSV utilizzi</button>
+      <button id="uCsvEventi" class="piccolo">Esporta CSV storico completo</button>
+    </div>
+    <p id="uMsg" class="nota"></p>
+    <div id="uElenco"></div>
+  </div>
+
+  <div id="riepilogo">
+    <h2>Riepilogo per REF</h2>
+    <p class="nota">Per ogni REF: quante confezioni sono entrate, quante impiantate, quante disponibili e quante restano da reintegrare (conto deposito). Le impiantate restano sempre contate.</p>
+    <input id="rCerca" type="text" placeholder="Cerca per REF, marca, modello, fornitore...">
+    <div style="text-align:center"><button id="rCsv" class="piccolo">Esporta CSV riepilogo</button></div>
+    <p id="rMsg" class="nota"></p>
+    <div id="rElenco"></div>
   </div>
 
   <div id="sizer">
@@ -137,6 +226,20 @@
     <div style="text-align:center"><button id="szCsv" class="piccolo">Esporta CSV sizer</button></div>
     <input id="szCerca" type="text" placeholder="Cerca per marca, modello, volume, stato...">
     <div id="szElenco"></div>
+  </div>
+
+  <div id="dlg" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:10">
+    <div style="background:#fff; max-width:420px; margin:15vh auto; padding:16px; border-radius:10px">
+      <h3 id="dlgTitolo" style="margin-top:0"></h3>
+      <p id="dlgTesto" class="nota"></p>
+      <label>Data e ora</label>
+      <input id="dlgDataOra" type="datetime-local">
+      <p id="dlgMsg" class="nota" style="font-weight:bold"></p>
+      <div style="text-align:center">
+        <button id="dlgOk" style="background:#2e7d32; color:white">Conferma</button>
+        <button id="dlgAnnulla">Annulla</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -255,35 +358,182 @@
       costruisciMenuMarca();
     }
 
+    // ---- Utilità ----
+    function $(id) { return document.getElementById(id); }
+    function nuovoId() {
+      try { if (window.crypto && crypto.randomUUID) { return crypto.randomUUID(); } } catch (e) {}
+      return "id" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+    function dataOraIt(iso) {
+      if (!iso) { return "non indicata"; }
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) { return "non indicata"; }
+      return d.toLocaleDateString("it-IT") + " " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    }
+    function inputDataOra(iso) {
+      var d = iso ? new Date(iso) : new Date();
+      function p(n) { return String(n).padStart(2, "0"); }
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+    function oggiTesto() {
+      var d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+    function dataItaliana(iso) {
+      return iso ? iso.split("-").reverse().join("/") : "non indicata";
+    }
+    function giorniAllaScadenza(iso) {
+      var parti = iso.split("-");
+      var scad = new Date(parseInt(parti[0], 10), parseInt(parti[1], 10) - 1, parseInt(parti[2], 10));
+      var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
+      return Math.round((scad - oggi) / 86400000);
+    }
+
+    // ---- Stati, ubicazione, proprietà ed eventi ----
+    var STATI_CONF = { disponibile: "Disponibile", bloccato: "Bloccata", impiantato: "Impiantata", aperto: "Aperta, non impiantata", restituito: "Restituita al fornitore" };
+    var TIPO_EVENTO = {
+      ingresso: "Ingresso (carico)", reintegro: "Ingresso (reintegro)", impianto: "Impiantata", aperto: "Aperta, non impiantata",
+      stato: "Cambio di stato", ubicazione: "Ubicazione", proprieta: "Proprietà", modifica: "Correzione dati",
+      collegamento: "Collegamento reintegro", annullamento: "Inserimento annullato", storico: "Storico (migrato)"
+    };
+    var CAMPI_DATI = [["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume"], ["ref", "REF"], ["lotto", "Lotto"],
+                      ["seriale", "Seriale"], ["gtin", "GTIN"], ["scadenza", "Scadenza"], ["profilo", "Profilo"], ["superficie", "Superficie"]];
+    var ultimaUbicazione = null;
+
+    function statoDi(r) { var s = r.stato || "disponibile"; return s === "utilizzato" ? "impiantato" : s; }
+    function proprietaDi(r) { return r.proprieta || "proprio"; }
+    function attiva(r) { var st = statoDi(r); return st === "disponibile" || st === "bloccato"; }
+    function testoUbicazione(r) {
+      var t = [r.armadio, r.scaffale, r.ripiano].filter(function (x) { return x; }).join(" / ");
+      return t || "non indicata";
+    }
+    function testoProprieta(r) {
+      if (proprietaDi(r) === "deposito") { return "conto deposito" + (r.fornitore ? " (" + r.fornitore + ")" : ""); }
+      return "di proprietà";
+    }
+    function chiaveConf(r) { return [r.gtin || "", r.ref || "", r.lotto || "", r.seriale || ""].join("|"); }
+    function snapshot(r) {
+      return { ref: r.ref || "", marca: r.marca || "", modello: r.modello || "", volume: r.volume || "", lotto: r.lotto || "",
+               seriale: r.seriale || "", gtin: r.gtin || "", fornitore: r.fornitore || "", proprieta: proprietaDi(r) };
+    }
+    function creaEvento(conf, tipo, dettaglio, quandoEffettivo) {
+      var e = snapshot(conf);
+      e.id = nuovoId(); e.idConfezione = conf.id;
+      e.quando = new Date().toISOString();
+      e.quandoEffettivo = quandoEffettivo || e.quando;
+      e.tipo = tipo; e.dettaglio = dettaglio;
+      return e;
+    }
+
+    // Converte un record del vecchio formato (versioni 1-3) nel formato attuale
+    function convertiVecchioRecord(r) {
+      var conf = Object.assign({}, r);
+      conf.id = r.chiave || chiaveConf(r);
+      conf.chiave = chiaveConf(r);
+      delete conf.movimenti;
+      conf.stato = statoDi(r);
+      conf.proprieta = proprietaDi(r);
+      conf.tipoIngresso = r.tipoIngresso || "carico";
+      var mov = Array.isArray(r.movimenti) ? r.movimenti : [];
+      var eventi = [];
+      mov.forEach(function (m, i) {
+        var tipo = "storico";
+        if (/→ Utilizzata/.test(m.evento)) { tipo = "impianto"; if (!conf.dataUtilizzo) { conf.dataUtilizzo = m.quando; } }
+        else if (/^Inserita/.test(m.evento)) { tipo = "ingresso"; }
+        var e = snapshot(conf);
+        e.id = "mig|" + conf.id + "|" + i; e.idConfezione = conf.id;
+        e.quando = m.quando; e.quandoEffettivo = m.quando; e.tipo = tipo; e.dettaglio = m.evento;
+        eventi.push(e);
+      });
+      if (eventi.length === 0) {
+        var e0 = snapshot(conf);
+        e0.id = "mig|" + conf.id + "|0"; e0.idConfezione = conf.id;
+        e0.quando = r.creato || new Date().toISOString(); e0.quandoEffettivo = e0.quando;
+        e0.tipo = "ingresso"; e0.dettaglio = "Inserita in archivio (dati importati da una versione precedente)";
+        eventi.push(e0);
+      }
+      if (conf.stato === "impiantato" && !conf.dataUtilizzo) { conf.dataUtilizzo = r.modificato || r.creato || new Date().toISOString(); }
+      return { conf: conf, eventi: eventi };
+    }
+
     // ---- Schermata di verifica ----
     function imposta(id, valore) {
-      var el = document.getElementById(id);
+      var el = $(id);
       el.value = valore || "";
       el.className = valore ? "letto" : "mancante";
     }
 
+    function aggiornaCampoFornitore() {
+      var dep = $("proprieta").value === "deposito";
+      $("boxFornitore").style.display = dep ? "block" : "none";
+    }
+    function aggiornaCampoDataUso() {
+      var st = $("statoConf").value;
+      var mostra = (st === "impiantato" || st === "aperto");
+      $("boxDataUso").style.display = mostra ? "block" : "none";
+      $("labelDataUso").textContent = st === "aperto" ? "Data e ora in cui è stata aperta" : "Data e ora dell'impianto";
+      if (mostra && !$("dataUso").value) { $("dataUso").value = inputDataOra(null); }
+    }
+    async function aggiornaSuggerimentiFornitore() {
+      var lista = $("listaFornitori");
+      lista.textContent = "";
+      var tutti;
+      try { tutti = await leggiTutti(); } catch (e) { return; }
+      var visti = [];
+      tutti.forEach(function (r) { if (r.fornitore && visti.indexOf(r.fornitore) === -1) { visti.push(r.fornitore); } });
+      visti.sort();
+      visti.forEach(function (f) { var o = document.createElement("option"); o.value = f; lista.appendChild(o); });
+    }
+
+    // Confezioni impiantate in conto deposito, con lo stesso REF e fornitore, non ancora reintegrate (la più vecchia per prima)
+    function pendentiReintegro(tutti, ref, fornitore, escludiId) {
+      var r0 = normSizer(ref), f0 = normSizer(fornitore);
+      return tutti.filter(function (r) {
+        return r.id !== escludiId && proprietaDi(r) === "deposito" && statoDi(r) === "impiantato" && !r.reintegratoDa &&
+               normSizer(r.ref) === r0 && normSizer(r.fornitore) === f0;
+      }).sort(function (a, b) {
+        var da = a.dataUtilizzo || a.creato || "", db2 = b.dataUtilizzo || b.creato || "";
+        return da < db2 ? -1 : (da > db2 ? 1 : 0);
+      });
+    }
+
+    async function aggiornaBoxReintegro() {
+      var box = $("boxReintegro");
+      var ref = $("ref").value.trim(), forn = $("fornitore").value.trim();
+      if (inModifica || $("proprieta").value !== "deposito" || !ref || !forn) { box.style.display = "none"; return; }
+      var tutti;
+      try { tutti = await leggiTutti(); } catch (e) { box.style.display = "none"; return; }
+      var p = pendentiReintegro(tutti, ref, forn);
+      if (p.length === 0) { box.style.display = "none"; $("eReintegro").checked = false; return; }
+      box.style.display = "block";
+      var chk = $("eReintegro");
+      if (!chk.dataset.toccato) { chk.checked = true; }
+      var t = p[0];
+      $("testoReintegro").textContent = "Per il REF " + ref + " (" + forn + ") risultano " + p.length + " confezioni impiantate da reintegrare. " +
+        "Con la spunta attiva questa confezione viene collegata alla più vecchia: impiantata il " + dataOraIt(t.dataUtilizzo) +
+        ", lotto " + (t.lotto || "-") + ", seriale " + (t.seriale || "-") + ". Lo storico di quella confezione non cambia.";
+    }
+
     async function mostraVerifica(formato, testo) {
       inModifica = null;
-      document.getElementById("titoloVerifica").textContent = "Verifica dei dati";
-      document.getElementById("salva").textContent = "Salva";
+      $("titoloVerifica").textContent = "Verifica dei dati";
+      $("salva").textContent = "Salva";
       var r = interpretaGS1(testo);
       imposta("gtin", r.campi["01"]);
       imposta("scadenza", r.campi["17"] ? dataGS1(r.campi["17"]) : "");
       imposta("lotto", r.campi["10"]);
       imposta("seriale", r.campi["21"]);
-      ["ref", "marca", "modello", "volume", "profilo", "superficie"].forEach(function (id) {
-        imposta(id, "");
-      });
-      document.getElementById("tipoCodice").textContent = formato;
-      document.getElementById("grezzo").textContent = testo;
+      ["ref", "marca", "modello", "volume", "profilo", "superficie"].forEach(function (id) { imposta(id, ""); });
+      $("tipoCodice").textContent = formato;
+      $("grezzo").textContent = testo;
       var altri = [];
       Object.keys(r.campi).forEach(function (ai) {
         if (["01", "17", "10", "21"].indexOf(ai) === -1) { altri.push("(" + ai + ") " + r.campi[ai]); }
       });
       if (r.sconosciuti.length > 0) { altri.push("Parte non riconosciuta: " + r.sconosciuti.join(" ")); }
-      document.getElementById("altri").textContent = altri.length ? "Altri dati nel codice: " + altri.join(" | ") : "";
-      document.getElementById("msgSalva").textContent = "";
-      var notaCat = document.getElementById("notaCatalogo");
+      $("altri").textContent = altri.length ? "Altri dati nel codice: " + altri.join(" | ") : "";
+      $("msgSalva").textContent = "";
+      var notaCat = $("notaCatalogo");
       notaCat.textContent = "";
       var gtin = r.campi["01"];
       if (gtin) {
@@ -291,11 +541,7 @@
           var m = await leggiModello(gtin);
           if (m) {
             CAMPI_MODELLO.forEach(function (c) {
-              if (m[c]) {
-                var el = document.getElementById(c);
-                el.value = m[c];
-                el.className = "catalogo";
-              }
+              if (m[c]) { var el = $(c); el.value = m[c]; el.className = "catalogo"; }
             });
             notaCat.textContent = "Modello già presente nel catalogo: i campi azzurri sono stati compilati da lì. Confrontali con l'etichetta prima di salvare.";
           } else {
@@ -305,28 +551,59 @@
           notaCat.textContent = "Catalogo non disponibile: compila i campi a mano.";
         }
       }
+      var u = ultimaUbicazione || {};
+      ["armadio", "scaffale", "ripiano"].forEach(function (id) { var el = $(id); el.value = u[id] || ""; el.className = ""; });
+      $("statoConf").value = "disponibile";
+      $("dataUso").value = "";
+      aggiornaCampoDataUso();
+      $("proprieta").value = u.proprieta || "proprio";
+      $("fornitore").value = u.fornitore || "";
+      aggiornaCampoFornitore();
+      $("notaUbic").textContent = ultimaUbicazione
+        ? "Ubicazione e proprietà ripresi dall'ultima confezione salvata: controlla che siano giusti." : "";
+      $("eReintegro").checked = false;
+      delete $("eReintegro").dataset.toccato;
+      $("boxReintegro").style.display = "none";
+      await aggiornaSuggerimentiFornitore();
       try { await caricaMarche(); } catch (e) { costruisciMenuMarca(); }
       sincronizzaMarca();
+      await aggiornaBoxReintegro();
       mostraSezione("verifica");
     }
-
 
     // ---- Database nel browser (IndexedDB) ----
     var dbPromessa = null;
     function apriDB() {
       if (dbPromessa) { return dbPromessa; }
       dbPromessa = new Promise(function (ok, no) {
-        var rich = indexedDB.open("protesi-manager", 3);
+        var rich = indexedDB.open("protesi-manager", 4);
         rich.onupgradeneeded = function () {
           var db = rich.result;
-          if (!db.objectStoreNames.contains("protesi")) {
-            db.createObjectStore("protesi", { keyPath: "chiave" });
-          }
-          if (!db.objectStoreNames.contains("modelli")) {
-            db.createObjectStore("modelli", { keyPath: "gtin" });
-          }
-          if (!db.objectStoreNames.contains("sizer")) {
-            db.createObjectStore("sizer", { keyPath: "chiave" });
+          var tx = rich.transaction;
+          if (!db.objectStoreNames.contains("modelli")) { db.createObjectStore("modelli", { keyPath: "gtin" }); }
+          if (!db.objectStoreNames.contains("sizer")) { db.createObjectStore("sizer", { keyPath: "chiave" }); }
+          if (!db.objectStoreNames.contains("confezioni")) {
+            var c = db.createObjectStore("confezioni", { keyPath: "id" });
+            c.createIndex("chiave", "chiave", { unique: true });
+            var e = db.createObjectStore("eventi", { keyPath: "id" });
+            e.createIndex("idConfezione", "idConfezione");
+            e.createIndex("quando", "quando");
+            // Conversione dei dati della versione precedente (il vecchio archivio resta intatto)
+            if (db.objectStoreNames.contains("protesi")) {
+              var cur = tx.objectStore("protesi").openCursor();
+              cur.onsuccess = function () {
+                var cursore = cur.result;
+                if (!cursore) { return; }
+                var res = convertiVecchioRecord(cursore.value);
+                var r1 = tx.objectStore("confezioni").put(res.conf);
+                r1.onerror = function (ev) { ev.preventDefault(); };
+                res.eventi.forEach(function (ev2) {
+                  var r2 = tx.objectStore("eventi").put(ev2);
+                  r2.onerror = function (ev) { ev.preventDefault(); };
+                });
+                cursore.continue();
+              };
+            }
           }
         };
         rich.onsuccess = function () { ok(rich.result); };
@@ -335,31 +612,120 @@
       return dbPromessa;
     }
 
-    async function salvaRecord(record) {
-      var db = await apriDB();
-      return new Promise(function (ok, no) {
-        var tx = db.transaction("protesi", "readwrite");
-        var rich = tx.objectStore("protesi").add(record);
-        rich.onsuccess = function () { ok(); };
-        rich.onerror = function (ev) { ev.preventDefault(); no(rich.error); };
+    // Esegue un lavoro dentro un'unica transazione: o riesce tutto, o non cambia niente
+    function eseguiTx(stores, modo, lavoro) {
+      return apriDB().then(function (db) {
+        return new Promise(function (ok, no) {
+          var tx = db.transaction(stores, modo);
+          var errore = null;
+          var st = {};
+          stores.forEach(function (n) { st[n] = tx.objectStore(n); });
+          tx.oncomplete = function () { ok(); };
+          tx.onabort = function () { no(errore || tx.error || new Error("Operazione annullata")); };
+          function fallisci(err) { errore = err; try { tx.abort(); } catch (e) {} }
+          try { lavoro(tx, st, fallisci); } catch (e) { fallisci(e); }
+        });
+      });
+    }
+    function leggiStore(nome) {
+      return apriDB().then(function (db) {
+        return new Promise(function (ok, no) {
+          var rich = db.transaction(nome, "readonly").objectStore(nome).getAll();
+          rich.onsuccess = function () { ok(rich.result); };
+          rich.onerror = function () { no(rich.error); };
+        });
+      });
+    }
+    function leggiTutti() { return leggiStore("confezioni"); }
+    function leggiTuttiEventi() { return leggiStore("eventi"); }
+    function leggiEventiConfezione(id) {
+      return apriDB().then(function (db) {
+        return new Promise(function (ok, no) {
+          var rich = db.transaction("eventi", "readonly").objectStore("eventi").index("idConfezione").getAll(id);
+          rich.onsuccess = function () { ok(rich.result); };
+          rich.onerror = function () { no(rich.error); };
+        });
       });
     }
 
-    async function leggiTutti() {
-      var db = await apriDB();
-      return new Promise(function (ok, no) {
-        var rich = db.transaction("protesi", "readonly").objectStore("protesi").getAll();
-        rich.onsuccess = function () { ok(rich.result); };
-        rich.onerror = function () { no(rich.error); };
+    // Nuova confezione + evento di ingresso (+ eventuale collegamento al reintegro) in un'unica operazione
+    function registraConfezione(rec, eventi, targetId) {
+      return eseguiTx(["confezioni", "eventi"], "readwrite", function (tx, st, fallisci) {
+        var rq = st.confezioni.add(rec);
+        rq.onerror = function (ev) { ev.preventDefault(); fallisci(rq.error); };
+        eventi.forEach(function (e) { st.eventi.add(e); });
+        if (targetId) {
+          var g = st.confezioni.get(targetId);
+          g.onsuccess = function () {
+            var t = g.result;
+            if (!t || t.reintegratoDa) { fallisci(new Error("La confezione da reintegrare non è più disponibile per il collegamento.")); return; }
+            t.reintegratoDa = rec.id;
+            t.modificato = new Date().toISOString();
+            st.confezioni.put(t);
+            st.eventi.add(creaEvento(t, "collegamento", "Reintegrata dalla confezione lotto " + (rec.lotto || "-") + ", seriale " + (rec.seriale || "-")));
+          };
+        }
       });
     }
 
-    async function eliminaRecord(chiave) {
-      var db = await apriDB();
-      return new Promise(function (ok, no) {
-        var rich = db.transaction("protesi", "readwrite").objectStore("protesi").delete(chiave);
-        rich.onsuccess = function () { ok(); };
-        rich.onerror = function () { no(rich.error); };
+    // Aggiorna una confezione e registra gli eventi corrispondenti
+    function aggiornaConfezione(rec, eventi) {
+      return eseguiTx(["confezioni", "eventi"], "readwrite", function (tx, st, fallisci) {
+        var rq = st.confezioni.put(rec);
+        rq.onerror = function (ev) { ev.preventDefault(); fallisci(rq.error); };
+        (eventi || []).forEach(function (e) { st.eventi.add(e); });
+      });
+    }
+
+    // Annulla un inserimento sbagliato: solo se la confezione non ha storico di utilizzo. L'evento resta registrato.
+    function annullaConfezione(id) {
+      return eseguiTx(["confezioni", "eventi"], "readwrite", function (tx, st, fallisci) {
+        var g = st.confezioni.get(id);
+        g.onsuccess = function () {
+          var rec = g.result;
+          if (!rec) { fallisci(new Error("Confezione non trovata.")); return; }
+          var ge = st.eventi.index("idConfezione").getAll(id);
+          ge.onsuccess = function () {
+            var bloccanti = ["impianto", "aperto", "stato", "collegamento", "storico"];
+            var haStorico = ge.result.some(function (e) { return bloccanti.indexOf(e.tipo) !== -1; });
+            if (statoDi(rec) !== "disponibile" || haStorico || rec.reintegratoDa) {
+              fallisci(new Error("Questa confezione ha uno storico (utilizzi o cambi di stato) e non si può annullare: usa i pulsanti di stato."));
+              return;
+            }
+            st.eventi.add(creaEvento(rec, "annullamento", "Inserimento annullato (errore di registrazione)"));
+            st.confezioni.delete(id);
+            if (rec.reintegraA) {
+              var gt = st.confezioni.get(rec.reintegraA);
+              gt.onsuccess = function () {
+                var t = gt.result;
+                if (t) {
+                  delete t.reintegratoDa;
+                  st.confezioni.put(t);
+                  st.eventi.add(creaEvento(t, "collegamento", "Collegamento di reintegro annullato (la confezione che la reintegrava è stata annullata)"));
+                }
+              };
+            }
+          };
+        };
+      });
+    }
+
+    function aggiungiConfezioneSeAssente(rec) {
+      return apriDB().then(function (db) {
+        return new Promise(function (ok) {
+          var rich = db.transaction("confezioni", "readwrite").objectStore("confezioni").add(rec);
+          rich.onsuccess = function () { ok(true); };
+          rich.onerror = function (ev) { ev.preventDefault(); ok(false); };
+        });
+      });
+    }
+    function aggiungiEventoSeAssente(e) {
+      return apriDB().then(function (db) {
+        return new Promise(function (ok) {
+          var rich = db.transaction("eventi", "readwrite").objectStore("eventi").add(e);
+          rich.onsuccess = function () { ok(true); };
+          rich.onerror = function (ev) { ev.preventDefault(); ok(false); };
+        });
       });
     }
 
@@ -672,36 +1038,103 @@
     // ---- Navigazione tra le schermate ----
     function mostraSezione(nome) {
       if (nome !== "verifica") { inModifica = null; }
-      ["lettura", "verifica", "inventario", "sizer"].forEach(function (id) {
-        document.getElementById(id).style.display = (id === nome) ? "block" : "none";
+      ["lettura", "verifica", "inventario", "utilizzi", "riepilogo", "sizer"].forEach(function (id) {
+        $(id).style.display = (id === nome) ? "block" : "none";
       });
       if (nome !== "lettura") { fermaFotocamera(); }
       if (nome === "inventario") { disegnaInventario(); aggiornaInfoBackup(); }
+      if (nome === "utilizzi") { disegnaUtilizzi(); }
+      if (nome === "riepilogo") { disegnaRiepilogo(); }
       if (nome === "sizer") { apriSezioneSizer(); }
+    }
+
+    // ---- Finestra per data e ora reali ----
+    function chiediDataOra(titolo, testo, iniziale) {
+      return new Promise(function (ok) {
+        $("dlgTitolo").textContent = titolo;
+        $("dlgTesto").textContent = testo;
+        $("dlgDataOra").value = inputDataOra(iniziale);
+        $("dlgMsg").textContent = "";
+        $("dlg").style.display = "block";
+        function chiudi(v) {
+          $("dlg").style.display = "none";
+          $("dlgOk").onclick = null; $("dlgAnnulla").onclick = null;
+          ok(v);
+        }
+        $("dlgAnnulla").onclick = function () { chiudi(null); };
+        $("dlgOk").onclick = function () {
+          var v = $("dlgDataOra").value;
+          if (!v) { $("dlgMsg").textContent = "Indica data e ora."; return; }
+          var d = new Date(v);
+          if (isNaN(d.getTime())) { $("dlgMsg").textContent = "Data o ora non valide."; return; }
+          if (d.getTime() > Date.now() + 5 * 60000) { $("dlgMsg").textContent = "La data e l'ora non possono essere nel futuro."; return; }
+          chiudi(d.toISOString());
+        };
+      });
+    }
+
+    // ---- Cambi di stato rapidi ----
+    var DOMANDE_STATO = {
+      disponibile: "Rendere di nuovo DISPONIBILE questa confezione? (correzione)",
+      bloccato: "Bloccare questa confezione (non utilizzabile)?",
+      restituito: "Segnare questa confezione come RESTITUITA al fornitore?"
+    };
+    async function cambiaStatoConfezione(r, nuovo, quandoPreimpostato) {
+      var vecchio = statoDi(r);
+      if (nuovo === vecchio) { return false; }
+      if (vecchio === "impiantato" && r.reintegratoDa) {
+        alert("Questa confezione è già stata reintegrata: non si può riportare a un altro stato.");
+        return false;
+      }
+      var quando = quandoPreimpostato || null;
+      if (nuovo === "impiantato" || nuovo === "aperto") {
+        if (!quando) {
+          quando = await chiediDataOra(nuovo === "impiantato" ? "Segna come IMPIANTATA" : "Segna come APERTA, NON IMPIANTATA",
+                                       "Indica data e ora reali (proposta: adesso).", null);
+        }
+        if (!quando) { return false; }
+      } else if (!quandoPreimpostato) {
+        if (!confirm(DOMANDE_STATO[nuovo])) { return false; }
+      }
+      var copia = Object.assign({}, r);
+      copia.stato = nuovo;
+      copia.modificato = new Date().toISOString();
+      if (quando) { copia.dataUtilizzo = quando; } else { delete copia.dataUtilizzo; }
+      var tipo = nuovo === "impiantato" ? "impianto" : (nuovo === "aperto" ? "aperto" : "stato");
+      var dettaglio = "Stato: " + STATI_CONF[vecchio] + " → " + STATI_CONF[nuovo];
+      if (nuovo === "disponibile" && (vecchio === "impiantato" || vecchio === "aperto")) { dettaglio += " (correzione)"; }
+      try {
+        await aggiornaConfezione(copia, [creaEvento(copia, tipo, dettaglio, quando)]);
+      } catch (e) {
+        alert("Operazione non riuscita: " + (e && e.message));
+        return false;
+      }
+      return true;
     }
 
     // ---- Modifica di una confezione già salvata ----
     var inModifica = null;
 
-    async function aggiornaRecord(record) {
-      var db = await apriDB();
-      return new Promise(function (ok, no) {
-        var rich = db.transaction("protesi", "readwrite").objectStore("protesi").put(record);
-        rich.onsuccess = function () { ok(); };
-        rich.onerror = function () { no(rich.error); };
-      });
-    }
-
     async function modificaRecord(r) {
       var campi = ["gtin", "scadenza", "lotto", "seriale", "ref", "marca", "modello", "volume", "profilo", "superficie"];
       campi.forEach(function (c) { imposta(c, r[c]); });
-      document.getElementById("tipoCodice").textContent = "confezione già salvata";
-      document.getElementById("grezzo").textContent = "(modifica di una confezione già salvata)";
-      document.getElementById("altri").textContent = "";
-      document.getElementById("msgSalva").textContent = "";
-      document.getElementById("notaCatalogo").textContent = "Stai modificando una confezione già salvata. Correggi i campi sbagliati e premi Salva modifiche.";
-      document.getElementById("titoloVerifica").textContent = "Modifica confezione";
-      document.getElementById("salva").textContent = "Salva modifiche";
+      $("tipoCodice").textContent = "confezione già salvata";
+      $("grezzo").textContent = "(modifica di una confezione già salvata)";
+      $("altri").textContent = "";
+      $("msgSalva").textContent = "";
+      $("notaCatalogo").textContent = "Stai modificando una confezione già salvata. Ogni correzione viene registrata nello storico.";
+      $("titoloVerifica").textContent = "Modifica confezione";
+      $("salva").textContent = "Salva modifiche";
+      ["armadio", "scaffale", "ripiano"].forEach(function (id) { var el = $(id); el.value = r[id] || ""; el.className = ""; });
+      $("statoConf").value = statoDi(r);
+      $("dataUso").value = r.dataUtilizzo ? inputDataOra(r.dataUtilizzo) : "";
+      aggiornaCampoDataUso();
+      $("proprieta").value = proprietaDi(r);
+      $("fornitore").value = r.fornitore || "";
+      aggiornaCampoFornitore();
+      $("notaUbic").textContent = "";
+      $("boxReintegro").style.display = "none";
+      await aggiornaSuggerimentiFornitore();
       try { await caricaMarche(); } catch (e) { costruisciMenuMarca(); }
       sincronizzaMarca();
       mostraSezione("verifica");
@@ -709,44 +1142,93 @@
     }
 
     // ---- Salvataggio ----
-    function valoreCampo(id) { return document.getElementById(id).value.trim(); }
+    function valoreCampo(id) { return $(id).value.trim(); }
 
     async function salvaDaModulo() {
-      var msg = document.getElementById("msgSalva");
+      var msg = $("msgSalva");
       var r = {
         gtin: valoreCampo("gtin"), scadenza: valoreCampo("scadenza"),
         lotto: valoreCampo("lotto"), seriale: valoreCampo("seriale"),
         ref: valoreCampo("ref"), marca: valoreCampo("marca"),
         modello: valoreCampo("modello"), volume: valoreCampo("volume"),
-        profilo: valoreCampo("profilo"), superficie: valoreCampo("superficie")
+        profilo: valoreCampo("profilo"), superficie: valoreCampo("superficie"),
+        armadio: valoreCampo("armadio"), scaffale: valoreCampo("scaffale"), ripiano: valoreCampo("ripiano"),
+        stato: $("statoConf").value, proprieta: $("proprieta").value, fornitore: valoreCampo("fornitore")
       };
-      if (!r.gtin && !r.lotto && !r.seriale && !r.ref) {
-        msg.textContent = "Inserisci almeno GTIN, REF, lotto o seriale.";
-        return;
+      if (r.proprieta !== "deposito") { r.fornitore = ""; }
+      if (!r.ref) { msg.textContent = "Il REF è obbligatorio: scrivilo (sull'etichetta, accanto a REF)."; return; }
+      if (!r.gtin && !r.lotto && !r.seriale) { msg.textContent = "Inserisci almeno GTIN, lotto o seriale."; return; }
+      if (r.proprieta === "deposito" && !r.fornitore) { msg.textContent = "Per il conto deposito indica il fornitore."; return; }
+      if (r.stato === "impiantato" || r.stato === "aperto") {
+        var v = $("dataUso").value;
+        var dd = v ? new Date(v) : null;
+        if (!dd || isNaN(dd.getTime())) { msg.textContent = "Indica data e ora dell'impianto (o dell'apertura)."; return; }
+        if (dd.getTime() > Date.now() + 5 * 60000) { msg.textContent = "La data e l'ora non possono essere nel futuro."; return; }
+        r.dataUtilizzo = dd.toISOString();
       }
       var vuoti = [];
       ["scadenza", "marca", "modello", "volume"].forEach(function (c) { if (!r[c]) { vuoti.push(c); } });
-      if (vuoti.length > 0 && !confirm("Campi vuoti: " + vuoti.join(", ") + ". Salvare comunque?")) {
-        return;
-      }
-      r.chiave = [r.gtin, r.ref, r.lotto, r.seriale].join("|");
+      if (vuoti.length > 0 && !confirm("Campi vuoti: " + vuoti.join(", ") + ". Salvare comunque?")) { return; }
+      r.chiave = chiaveConf(r);
       var vecchio = inModifica;
-      r.creato = vecchio ? (vecchio.creato || new Date().toISOString()) : new Date().toISOString();
-      if (vecchio) { r.modificato = new Date().toISOString(); }
+      var adesso = new Date().toISOString();
+
       try {
         if (vecchio) {
-          if (r.chiave === vecchio.chiave) { await aggiornaRecord(r); }
-          else { await salvaRecord(r); await eliminaRecord(vecchio.chiave); }
+          if (statoDi(vecchio) === "impiantato" && vecchio.reintegratoDa && r.stato !== "impiantato") {
+            msg.textContent = "Questa confezione è già stata reintegrata: non si può riportare a un altro stato.";
+            return;
+          }
+          r.id = vecchio.id; r.creato = vecchio.creato || adesso; r.modificato = adesso;
+          ["reintegratoDa", "reintegraA", "tipoIngresso"].forEach(function (k) { if (vecchio[k]) { r[k] = vecchio[k]; } });
+          var eventi = [];
+          var sv = statoDi(vecchio);
+          if (sv !== r.stato) {
+            var tipo = r.stato === "impiantato" ? "impianto" : (r.stato === "aperto" ? "aperto" : "stato");
+            var det = "Stato: " + STATI_CONF[sv] + " → " + STATI_CONF[r.stato];
+            if (r.stato === "disponibile" && (sv === "impiantato" || sv === "aperto")) { det += " (correzione)"; }
+            eventi.push(creaEvento(r, tipo, det, r.dataUtilizzo || null));
+          } else if (r.dataUtilizzo && vecchio.dataUtilizzo && r.dataUtilizzo !== vecchio.dataUtilizzo) {
+            eventi.push(creaEvento(r, "modifica", "Data e ora " + (r.stato === "aperto" ? "apertura" : "impianto") + ": " + dataOraIt(vecchio.dataUtilizzo) + " → " + dataOraIt(r.dataUtilizzo)));
+          }
+          if (testoUbicazione(vecchio) !== testoUbicazione(r)) { eventi.push(creaEvento(r, "ubicazione", "Ubicazione: " + testoUbicazione(vecchio) + " → " + testoUbicazione(r))); }
+          if (testoProprieta(vecchio) !== testoProprieta(r)) { eventi.push(creaEvento(r, "proprieta", "Proprietà: " + testoProprieta(vecchio) + " → " + testoProprieta(r))); }
+          var cambi = [];
+          CAMPI_DATI.forEach(function (c) {
+            if ((vecchio[c[0]] || "") !== (r[c[0]] || "")) { cambi.push(c[1] + ": " + (vecchio[c[0]] || "(vuoto)") + " → " + (r[c[0]] || "(vuoto)")); }
+          });
+          if (cambi.length > 0) { eventi.push(creaEvento(r, "modifica", "Correzione dati - " + cambi.join("; "))); }
+          await aggiornaConfezione(r, eventi);
         } else {
-          await salvaRecord(r);
+          r.id = nuovoId(); r.creato = adesso;
+          var tutti = await leggiTutti();
+          var pend = [];
+          var boxVisibile = $("boxReintegro").style.display !== "none";
+          if (r.proprieta === "deposito") { pend = pendentiReintegro(tutti, r.ref, r.fornitore); }
+          var target = null;
+          if (boxVisibile && pend.length > 0) {
+            if ($("eReintegro").checked) { target = pend[0]; }
+            else if (!confirm("Risultano " + pend.length + " confezioni impiantate da reintegrare per questo REF, ma stai registrando questa confezione SENZA collegarla a un reintegro. Confermi?")) { return; }
+          }
+          r.tipoIngresso = target ? "reintegro" : "carico";
+          if (target) { r.reintegraA = target.id; }
+          var eventi2 = [creaEvento(r, target ? "reintegro" : "ingresso",
+            (target ? "Ingresso come reintegro della confezione impiantata il " + dataOraIt(target.dataUtilizzo) + " (lotto " + (target.lotto || "-") + ", seriale " + (target.seriale || "-") + "). " : "Ingresso in archivio. ") +
+            "Stato: " + STATI_CONF[r.stato] + ", ubicazione: " + testoUbicazione(r) + ", " + testoProprieta(r))];
+          if (r.stato === "impiantato" || r.stato === "aperto") {
+            eventi2.push(creaEvento(r, r.stato === "impiantato" ? "impianto" : "aperto", "Registrata direttamente come " + STATI_CONF[r.stato], r.dataUtilizzo));
+          }
+          await registraConfezione(r, eventi2, target ? target.id : null);
+          ultimaUbicazione = { armadio: r.armadio, scaffale: r.scaffale, ripiano: r.ripiano, proprieta: r.proprieta, fornitore: r.fornitore };
         }
         try { await aggiornaCatalogo(r); } catch (e2) {}
         if (vecchio) {
           mostraSezione("inventario");
-          document.getElementById("msgBackup").textContent = "Modifica salvata. Ricorda di rifare la copia di sicurezza.";
+          $("msgBackup").textContent = "Modifica salvata e registrata nello storico. Ricorda di rifare la copia di sicurezza.";
         } else {
           mostraSezione("lettura");
-          stato.textContent = "Salvato: " + (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "");
+          stato.textContent = (r.tipoIngresso === "reintegro" ? "Reintegro registrato: " : "Salvato: ") +
+            (r.marca || "(marca vuota)") + " " + (r.modello || "") + " " + (r.volume ? r.volume + " cc" : "") + " - REF " + r.ref;
         }
       } catch (e) {
         if (e && e.name === "ConstraintError") {
@@ -754,39 +1236,78 @@
             ? "Esiste già un'altra confezione con gli stessi GTIN, REF, lotto e seriale. Modifica non salvata."
             : "Questa confezione è già presente nell'inventario (stessi GTIN, REF, lotto e seriale). Non è stata salvata di nuovo.";
         } else {
-          msg.textContent = "Errore nel salvataggio: " + (e && e.name);
+          msg.textContent = "Errore nel salvataggio: " + (e && (e.message || e.name));
         }
       }
     }
 
     // ---- Elenco inventario ----
-    function oggiTesto() {
-      var d = new Date();
-      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    function aggiornaSegnalazioni(tutti) {
+      var disp = 0, dispDep = 0, scad = 0, insc = 0, scadDep = 0, inscDep = 0, daReint = 0, senzaRef = 0;
+      tutti.forEach(function (r) {
+        if (!(r.ref || "").trim()) { senzaRef++; }
+        var dep = proprietaDi(r) === "deposito";
+        if (dep && statoDi(r) === "impiantato" && !r.reintegratoDa) { daReint++; }
+        if (!attiva(r)) { return; }
+        if (statoDi(r) === "disponibile") { disp++; if (dep) { dispDep++; } }
+        if (r.scadenza) {
+          var g = giorniAllaScadenza(r.scadenza);
+          if (g < 0) { scad++; if (dep) { scadDep++; } }
+          else if (g <= 90) { insc++; if (dep) { inscDep++; } }
+        }
+      });
+      var box = $("segnalazioni");
+      box.className = "voce" + (scad > 0 ? " attenzione" : (insc > 0 || daReint > 0 ? " insc" : ""));
+      box.textContent = "";
+      function riga(t, forte) {
+        var d = document.createElement("div");
+        d.textContent = t; if (forte) { d.style.fontWeight = "bold"; }
+        box.appendChild(d);
+      }
+      riga("Disponibili: " + disp + " (di cui in conto deposito: " + dispDep + ")");
+      riga("Scadute (non ancora segnate come impiantate o restituite): " + scad + (scadDep ? " - in conto deposito: " + scadDep : ""), scad > 0);
+      riga("In scadenza entro 90 giorni: " + insc + (inscDep ? " - in conto deposito: " + inscDep : ""), insc > 0);
+      riga("Impiantate da reintegrare (conto deposito): " + daReint, daReint > 0);
+      if (senzaRef > 0) { riga("Confezioni senza REF: " + senzaRef + " (completale con Modifica: il REF serve per i conteggi)", true); }
     }
 
-    function dataItaliana(iso) {
-      return iso ? iso.split("-").reverse().join("/") : "non indicata";
-    }
-
-    function giorniAllaScadenza(iso) {
-      var parti = iso.split("-");
-      var scad = new Date(parseInt(parti[0], 10), parseInt(parti[1], 10) - 1, parseInt(parti[2], 10));
-      var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
-      return Math.round((scad - oggi) / 86400000);
+    async function caricaStorico(id, contenitore) {
+      contenitore.textContent = "";
+      var ev = await leggiEventiConfezione(id);
+      ev.sort(function (a, b) { return a.quando < b.quando ? 1 : -1; });
+      ev.forEach(function (e) {
+        var p = document.createElement("div"); p.className = "nota";
+        var t = dataOraIt(e.quando) + " - " + (TIPO_EVENTO[e.tipo] || e.tipo) + ": " + e.dettaglio;
+        if (e.quandoEffettivo && e.quandoEffettivo !== e.quando) { t += " [data e ora effettive: " + dataOraIt(e.quandoEffettivo) + "]"; }
+        p.textContent = t;
+        contenitore.appendChild(p);
+      });
     }
 
     async function disegnaInventario() {
-      var elenco = document.getElementById("elenco");
+      var elenco = $("elenco");
       var tutti;
       try { tutti = await leggiTutti(); } catch (e) {
         elenco.textContent = "Errore nella lettura dell'archivio: " + (e && e.name);
         return;
       }
-      var filtro = document.getElementById("cerca").value.trim().toLowerCase();
+      aggiornaSegnalazioni(tutti);
+      var mappa = {};
+      tutti.forEach(function (r) { mappa[r.id] = r; });
+      var filtro = $("cerca").value.trim().toLowerCase();
+      var fStato = $("fStato").value, fProp = $("fProprieta").value, fScad = $("fScadenza").value;
       var visibili = tutti.filter(function (r) {
+        if (fStato && statoDi(r) !== fStato) { return false; }
+        if (fProp && proprietaDi(r) !== fProp) { return false; }
+        if (fScad) {
+          if (!attiva(r) || !r.scadenza) { return false; }
+          var g = giorniAllaScadenza(r.scadenza);
+          if (fScad === "scadute" && !(g < 0)) { return false; }
+          if (fScad !== "scadute" && !(g >= 0 && g <= parseInt(fScad, 10))) { return false; }
+        }
         if (!filtro) { return true; }
-        var testo = [r.marca, r.modello, r.volume, r.ref, r.lotto, r.seriale, r.gtin, r.profilo, r.superficie].join(" ").toLowerCase();
+        var testo = [r.marca, r.modello, r.volume, r.ref, r.lotto, r.seriale, r.gtin, r.profilo, r.superficie,
+                     r.armadio, r.scaffale, r.ripiano, r.fornitore, STATI_CONF[statoDi(r)]].join(" ").toLowerCase();
         return filtro.split(/\s+/).every(function (p) { return testo.indexOf(p) !== -1; });
       });
       visibili.sort(function (a, b) {
@@ -795,113 +1316,359 @@
         if (!b.scadenza) { return -1; }
         return a.scadenza < b.scadenza ? -1 : (a.scadenza > b.scadenza ? 1 : 0);
       });
-      document.getElementById("conteggio").textContent =
-        visibili.length + " di " + tutti.length + " confezioni (ordinate per scadenza più vicina)";
+      $("conteggio").textContent = visibili.length + " di " + tutti.length + " confezioni (ordinate per scadenza più vicina)";
       elenco.textContent = "";
       visibili.forEach(function (r) {
         var box = document.createElement("div");
         box.className = "voce";
-        var stato2 = "";
-        if (r.scadenza) {
-          var g = giorniAllaScadenza(r.scadenza);
-          if (g < 0) { box.className += " scaduto"; stato2 = "SCADUTO"; }
-          else if (g <= 90) { box.className += " insc"; stato2 = "In scadenza (" + g + " giorni)"; }
+        var etichetta = "";
+        var st = statoDi(r);
+        if (!attiva(r)) {
+          box.className += " chiuso";
+          etichetta = st === "impiantato" ? "IMPIANTATA" : (st === "aperto" ? "APERTA, NON IMPIANTATA" : "RESTITUITA AL FORNITORE");
+        } else if (r.scadenza) {
+          var g2 = giorniAllaScadenza(r.scadenza);
+          if (g2 < 0) { box.className += " scaduto"; etichetta = "SCADUTA"; }
+          else if (g2 <= 90) { box.className += " insc"; etichetta = "In scadenza (" + g2 + " giorni)"; }
         }
+        if (st === "bloccato") { etichetta = (etichetta ? etichetta + " - " : "") + "BLOCCATA"; }
         var titolo = document.createElement("b");
         titolo.textContent = (r.marca || "(marca?)") + " " + (r.modello || "(modello?)") + " " + (r.volume ? r.volume + " cc" : "(volume?)");
         box.appendChild(titolo);
         var righe = [
-          "Scadenza: " + dataItaliana(r.scadenza),
+          "REF: " + (r.ref || "(MANCANTE)") + "   GTIN: " + (r.gtin || "-"),
           "Lotto: " + (r.lotto || "-") + "   Seriale: " + (r.seriale || "-"),
-          "REF: " + (r.ref || "-") + "   GTIN: " + (r.gtin || "-"),
-          "Profilo: " + (r.profilo || "-") + "   Superficie: " + (r.superficie || "-")
+          "Scadenza: " + dataItaliana(r.scadenza),
+          "Profilo: " + (r.profilo || "-") + "   Superficie: " + (r.superficie || "-"),
+          "Ubicazione: " + testoUbicazione(r),
+          "Stato: " + STATI_CONF[st] + "   Proprietà: " + testoProprieta(r)
         ];
+        if (st === "impiantato" || st === "aperto") { righe.push((st === "aperto" ? "Aperta il: " : "Impiantata il: ") + dataOraIt(r.dataUtilizzo)); }
+        if (r.tipoIngresso === "reintegro" && mappa[r.reintegraA]) {
+          var o = mappa[r.reintegraA];
+          righe.push("Ingresso: reintegro (sostituisce lotto " + (o.lotto || "-") + ", seriale " + (o.seriale || "-") + ")");
+        }
+        if (st === "impiantato" && proprietaDi(r) === "deposito") {
+          if (r.reintegratoDa && mappa[r.reintegratoDa]) {
+            var n = mappa[r.reintegratoDa];
+            righe.push("Reintegrata da: lotto " + (n.lotto || "-") + ", seriale " + (n.seriale || "-") + " (registrata il " + dataOraIt(n.creato) + ")");
+          } else if (!r.reintegratoDa) {
+            etichetta = (etichetta ? etichetta + " - " : "") + "DA REINTEGRARE";
+          }
+        }
         righe.forEach(function (t) {
           var p = document.createElement("div"); p.className = "nota"; p.textContent = t; box.appendChild(p);
         });
-        if (stato2) {
-          var b = document.createElement("div"); b.className = "badge"; b.textContent = stato2; box.appendChild(b);
+        if (etichetta) {
+          var b = document.createElement("div"); b.className = "badge"; b.textContent = etichetta; box.appendChild(b);
         }
-        var mod = document.createElement("button");
-        mod.className = "piccolo"; mod.textContent = "Modifica";
-        mod.addEventListener("click", function () { modificaRecord(r); });
-        box.appendChild(mod);
-        var del = document.createElement("button");
-        del.className = "piccolo"; del.textContent = "Elimina";
-        del.addEventListener("click", async function () {
-          if (confirm("Eliminare questa confezione dall'inventario?")) {
-            await eliminaRecord(r.chiave);
-            disegnaInventario();
-            aggiornaInfoBackup();
-          }
+        function bott(testo, azione) {
+          var x = document.createElement("button");
+          x.className = "piccolo"; x.textContent = testo;
+          x.addEventListener("click", azione);
+          box.appendChild(x);
+        }
+        async function cambia(nuovo) { if (await cambiaStatoConfezione(r, nuovo)) { disegnaInventario(); } }
+        if (st === "disponibile") {
+          bott("Segna impiantata", function () { cambia("impiantato"); });
+          bott("Segna aperta, non impiantata", function () { cambia("aperto"); });
+          bott("Blocca", function () { cambia("bloccato"); });
+          bott("Segna restituita", function () { cambia("restituito"); });
+        } else if (st === "bloccato") {
+          bott("Rendi disponibile", function () { cambia("disponibile"); });
+          bott("Segna restituita", function () { cambia("restituito"); });
+        } else {
+          bott("Rendi disponibile (correzione)", function () { cambia("disponibile"); });
+        }
+        bott("Modifica", function () { modificaRecord(r); });
+        bott("Annulla inserimento", async function () {
+          if (!confirm("Annullare l'inserimento di questa confezione? Serve solo per un errore di registrazione. L'annullamento resta nello storico.")) { return; }
+          try { await annullaConfezione(r.id); } catch (e) { alert(e && e.message); }
+          disegnaInventario();
+          aggiornaInfoBackup();
         });
-        box.appendChild(del);
+        var det = document.createElement("details");
+        var sm = document.createElement("summary");
+        sm.className = "nota"; sm.textContent = "Storico";
+        det.appendChild(sm);
+        var cont = document.createElement("div");
+        det.appendChild(cont);
+        det.addEventListener("toggle", function () { if (det.open) { caricaStorico(r.id, cont); } });
+        box.appendChild(det);
         elenco.appendChild(box);
       });
     }
 
+    // ---- Utilizzi e storico ----
+    async function datiUtilizzi() {
+      var tipo = $("uTipo").value;
+      var filtro = $("uCerca").value.trim().toLowerCase();
+      var tutti = await leggiTutti();
+      var eventi = await leggiTuttiEventi();
+      var mappa = {};
+      tutti.forEach(function (r) { mappa[r.id] = r; });
+      var lista = eventi.filter(function (e) { return tipo === "tutti" ? true : e.tipo === tipo; });
+      if (filtro) {
+        lista = lista.filter(function (e) {
+          var testo = [e.ref, e.marca, e.modello, e.volume, e.lotto, e.seriale, e.gtin, e.fornitore, e.dettaglio, TIPO_EVENTO[e.tipo]].join(" ").toLowerCase();
+          return filtro.split(/\s+/).every(function (p) { return testo.indexOf(p) !== -1; });
+        });
+      }
+      lista.sort(function (a, b) {
+        var da = a.quandoEffettivo || a.quando, db2 = b.quandoEffettivo || b.quando;
+        if (da !== db2) { return da < db2 ? 1 : -1; }
+        return a.quando < b.quando ? 1 : -1;
+      });
+      return { lista: lista, mappa: mappa };
+    }
+
+    function descriviSituazione(e, mappa) {
+      var c = mappa[e.idConfezione];
+      if (e.tipo !== "impianto") { return ""; }
+      if (!c) { return "Confezione non più presente in archivio."; }
+      if (statoDi(c) !== "impiantato") { return "CORRETTA IN SEGUITO: ora " + STATI_CONF[statoDi(c)] + "."; }
+      if (proprietaDi(c) === "deposito") {
+        if (c.reintegratoDa && mappa[c.reintegratoDa]) {
+          var n = mappa[c.reintegratoDa];
+          return "Reintegrata da lotto " + (n.lotto || "-") + ", seriale " + (n.seriale || "-") + " (registrata il " + dataOraIt(n.creato) + ").";
+        }
+        return "DA REINTEGRARE.";
+      }
+      return "";
+    }
+
+    async function disegnaUtilizzi() {
+      var elenco = $("uElenco");
+      var d;
+      try { d = await datiUtilizzi(); } catch (e) { elenco.textContent = "Errore nella lettura: " + (e && e.name); return; }
+      $("uConteggio").textContent = d.lista.length + " eventi (dal più recente)";
+      elenco.textContent = "";
+      d.lista.forEach(function (e) {
+        var box = document.createElement("div");
+        box.className = "voce";
+        var t = document.createElement("b");
+        t.textContent = dataOraIt(e.quandoEffettivo || e.quando) + " - " + (TIPO_EVENTO[e.tipo] || e.tipo);
+        box.appendChild(t);
+        var righe = [
+          (e.marca || "(marca?)") + " " + (e.modello || "(modello?)") + " " + (e.volume ? e.volume + " cc" : ""),
+          "REF: " + (e.ref || "-") + "   Lotto: " + (e.lotto || "-") + "   Seriale: " + (e.seriale || "-"),
+          "Proprietà: " + (e.proprieta === "deposito" ? "conto deposito" + (e.fornitore ? " (" + e.fornitore + ")" : "") : "di proprietà")
+        ];
+        if (e.tipo !== "impianto") { righe.push(e.dettaglio); }
+        if (e.quandoEffettivo && e.quando && e.quandoEffettivo !== e.quando) { righe.push("Registrato il " + dataOraIt(e.quando)); }
+        righe.forEach(function (x) { var p = document.createElement("div"); p.className = "nota"; p.textContent = x; box.appendChild(p); });
+        var sit = descriviSituazione(e, d.mappa);
+        if (sit) { var b = document.createElement("div"); b.className = "badge"; b.textContent = sit; box.appendChild(b); }
+        elenco.appendChild(box);
+      });
+    }
+
+    // ---- Riepilogo per REF ----
+    function calcolaRiepilogo(tutti) {
+      var gruppi = {};
+      tutti.forEach(function (r) {
+        var ref = (r.ref || "").trim();
+        var dep = proprietaDi(r) === "deposito";
+        var k = (ref ? normSizer(ref) : "(senza ref)") + "|" + (dep ? "dep:" + normSizer(r.fornitore) : "proprio");
+        var g = gruppi[k];
+        if (!g) {
+          g = gruppi[k] = { ref: ref || "(REF MANCANTE)", proprieta: dep ? "deposito" : "proprio", fornitore: dep ? (r.fornitore || "") : "",
+                            marca: "", modello: "", volume: "", ultimo: "", entrate: 0, reintegri: 0, impiantate: 0, aperte: 0,
+                            restituite: 0, bloccate: 0, disponibili: 0, daReintegrare: 0, confezioni: [] };
+        }
+        g.entrate++;
+        if (r.tipoIngresso === "reintegro") { g.reintegri++; }
+        var st = statoDi(r);
+        if (st === "impiantato") { g.impiantate++; if (dep && !r.reintegratoDa) { g.daReintegrare++; } }
+        else if (st === "aperto") { g.aperte++; }
+        else if (st === "restituito") { g.restituite++; }
+        else if (st === "bloccato") { g.bloccate++; }
+        else { g.disponibili++; }
+        if ((r.creato || "") >= g.ultimo) { g.ultimo = r.creato || ""; g.marca = r.marca || ""; g.modello = r.modello || ""; g.volume = r.volume || ""; }
+        g.confezioni.push(r);
+      });
+      var lista = Object.keys(gruppi).map(function (k) { return gruppi[k]; });
+      lista.sort(function (a, b) {
+        var ka = (a.marca + " " + a.modello).toLowerCase(), kb = (b.marca + " " + b.modello).toLowerCase();
+        if (ka !== kb) { return ka < kb ? -1 : 1; }
+        var va = parseFloat(a.volume) || 0, vb = parseFloat(b.volume) || 0;
+        if (va !== vb) { return va - vb; }
+        return a.ref.toLowerCase() < b.ref.toLowerCase() ? -1 : 1;
+      });
+      return lista;
+    }
+
+    async function disegnaRiepilogo() {
+      var elenco = $("rElenco");
+      var tutti;
+      try { tutti = await leggiTutti(); } catch (e) { elenco.textContent = "Errore nella lettura: " + (e && e.name); return; }
+      var filtro = $("rCerca").value.trim().toLowerCase();
+      var lista = calcolaRiepilogo(tutti).filter(function (g) {
+        if (!filtro) { return true; }
+        var testo = [g.ref, g.marca, g.modello, g.volume, g.fornitore].join(" ").toLowerCase();
+        return filtro.split(/\s+/).every(function (p) { return testo.indexOf(p) !== -1; });
+      });
+      elenco.textContent = "";
+      if (lista.length === 0) {
+        var v = document.createElement("p"); v.className = "nota";
+        v.textContent = tutti.length === 0 ? "Nessuna confezione registrata." : "Nessun risultato.";
+        elenco.appendChild(v);
+        return;
+      }
+      lista.forEach(function (g) {
+        var box = document.createElement("div");
+        box.className = "voce" + (g.daReintegrare > 0 ? " insc" : "");
+        var t = document.createElement("b");
+        t.textContent = "REF " + g.ref + " - " + (g.marca || "(marca?)") + " " + (g.modello || "(modello?)") + " " + (g.volume ? g.volume + " cc" : "");
+        box.appendChild(t);
+        function riga(x, forte) {
+          var p = document.createElement("div"); p.className = "nota"; p.textContent = x;
+          if (forte) { p.style.fontWeight = "bold"; p.style.color = "#000"; }
+          box.appendChild(p);
+        }
+        riga(g.proprieta === "deposito" ? "Conto deposito" + (g.fornitore ? ": " + g.fornitore : "") : "Di proprietà");
+        riga("Entrate: " + g.entrate + " (di cui reintegri: " + g.reintegri + ")   Impiantate: " + g.impiantate + "   Disponibili: " + g.disponibili);
+        var altri = [];
+        if (g.aperte) { altri.push("aperte non impiantate: " + g.aperte); }
+        if (g.bloccate) { altri.push("bloccate: " + g.bloccate); }
+        if (g.restituite) { altri.push("restituite: " + g.restituite); }
+        if (altri.length) { riga("Altre: " + altri.join(", ")); }
+        if (g.proprieta === "deposito") { riga("Da reintegrare: " + g.daReintegrare, g.daReintegrare > 0); }
+        var det = document.createElement("details");
+        var sm = document.createElement("summary"); sm.className = "nota"; sm.textContent = "Confezioni (" + g.confezioni.length + ")";
+        det.appendChild(sm);
+        g.confezioni.slice().sort(function (a, b) { return (a.scadenza || "9999") < (b.scadenza || "9999") ? -1 : 1; }).forEach(function (r) {
+          var p = document.createElement("div"); p.className = "nota";
+          p.textContent = "Lotto " + (r.lotto || "-") + " - seriale " + (r.seriale || "-") + " - scad. " + dataItaliana(r.scadenza) + " - " + STATI_CONF[statoDi(r)] +
+            (statoDi(r) === "impiantato" ? " il " + dataOraIt(r.dataUtilizzo) : "") + " - " + testoUbicazione(r);
+          det.appendChild(p);
+        });
+        box.appendChild(det);
+        elenco.appendChild(box);
+      });
+    }
 
     // ---- Esportazione CSV e copia di sicurezza ----
-    var COLONNE = [
-      ["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"],
-      ["profilo", "Profilo"], ["superficie", "Superficie"], ["ref", "REF"],
-      ["gtin", "GTIN (UDI-DI)"], ["lotto", "Lotto"], ["seriale", "Seriale"],
-      ["scadenza", "Scadenza"], ["creato", "Inserito il"]
-    ];
-
     function cellaCSV(v) {
       var t = String(v === undefined || v === null ? "" : v);
       if (/^[=+\-@]/.test(t)) { t = "'" + t; }
       return '"' + t.replace(/"/g, '""') + '"';
     }
-
-    function generaCSV(registri) {
-      var righe = [COLONNE.map(function (c) { return cellaCSV(c[1]); }).join(";")];
-      registri.forEach(function (r) {
-        righe.push(COLONNE.map(function (c) { return cellaCSV(r[c[0]]); }).join(";"));
+    function csvDa(colonne, righe) {
+      var out = [colonne.map(function (c) { return cellaCSV(c[1]); }).join(";")];
+      righe.forEach(function (r) {
+        out.push(colonne.map(function (c) { return cellaCSV(r[c[0]]); }).join(";"));
       });
-      return "\uFEFF" + righe.join("\r\n");
+      return "\uFEFF" + out.join("\r\n");
     }
 
-    function creaTestoBackup(registri, modelli, sizer) {
+    function generaCSV(registri) {
+      var mappa = {};
+      registri.forEach(function (r) { mappa[r.id] = r; });
+      var righe = registri.map(function (r0) {
+        var r = Object.assign({}, r0);
+        r.statoTesto = STATI_CONF[statoDi(r0)];
+        r.proprietaTesto = proprietaDi(r0) === "deposito" ? "conto deposito" : "di proprietà";
+        r.ingressoTesto = r0.tipoIngresso === "reintegro" ? "reintegro" : "carico";
+        r.dataUsoTesto = r0.dataUtilizzo ? dataOraIt(r0.dataUtilizzo) : "";
+        var rein = r0.reintegratoDa && mappa[r0.reintegratoDa];
+        r.reintegrataDa = rein ? "lotto " + (rein.lotto || "-") + " seriale " + (rein.seriale || "-") : "";
+        r.creatoTesto = dataOraIt(r0.creato);
+        return r;
+      });
+      return csvDa([
+        ["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"], ["ref", "REF"], ["profilo", "Profilo"],
+        ["superficie", "Superficie"], ["gtin", "GTIN (UDI-DI)"], ["lotto", "Lotto"], ["seriale", "Seriale"], ["scadenza", "Scadenza"],
+        ["armadio", "Armadio"], ["scaffale", "Scaffale"], ["ripiano", "Ripiano"], ["statoTesto", "Stato"],
+        ["dataUsoTesto", "Data e ora impianto/apertura"], ["proprietaTesto", "Proprietà"], ["fornitore", "Fornitore"],
+        ["ingressoTesto", "Tipo di ingresso"], ["reintegrataDa", "Reintegrata da"], ["creatoTesto", "Registrata il"]
+      ], righe);
+    }
+
+    function generaCSVEventi(eventi, mappa) {
+      var righe = eventi.slice().sort(function (a, b) { return (a.quandoEffettivo || a.quando) < (b.quandoEffettivo || b.quando) ? -1 : 1; }).map(function (e) {
+        var r = Object.assign({}, e);
+        r.quandoTesto = dataOraIt(e.quando);
+        r.effettivoTesto = dataOraIt(e.quandoEffettivo || e.quando);
+        r.tipoTesto = TIPO_EVENTO[e.tipo] || e.tipo;
+        r.proprietaTesto = e.proprieta === "deposito" ? "conto deposito" : "di proprietà";
+        var c = mappa && mappa[e.idConfezione];
+        r.statoAttuale = c ? STATI_CONF[statoDi(c)] : "(non più in archivio)";
+        return r;
+      });
+      return csvDa([
+        ["effettivoTesto", "Data e ora effettive"], ["quandoTesto", "Registrato il"], ["tipoTesto", "Evento"], ["dettaglio", "Dettaglio"],
+        ["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"], ["ref", "REF"], ["lotto", "Lotto"], ["seriale", "Seriale"],
+        ["gtin", "GTIN"], ["proprietaTesto", "Proprietà"], ["fornitore", "Fornitore"], ["statoAttuale", "Stato attuale"]
+      ], righe);
+    }
+
+    function generaCSVRiepilogo(lista) {
+      var righe = lista.map(function (g) {
+        return { ref: g.ref, marca: g.marca, modello: g.modello, volume: g.volume,
+                 proprieta: g.proprieta === "deposito" ? "conto deposito" : "di proprietà", fornitore: g.fornitore,
+                 entrate: g.entrate, reintegri: g.reintegri, impiantate: g.impiantate, aperte: g.aperte, restituite: g.restituite,
+                 bloccate: g.bloccate, disponibili: g.disponibili, daReintegrare: g.proprieta === "deposito" ? g.daReintegrare : "" };
+      });
+      return csvDa([
+        ["ref", "REF"], ["marca", "Marca"], ["modello", "Modello"], ["volume", "Volume cc"], ["proprieta", "Proprietà"], ["fornitore", "Fornitore"],
+        ["entrate", "Entrate totali"], ["reintegri", "Di cui reintegri"], ["impiantate", "Impiantate"], ["aperte", "Aperte non impiantate"],
+        ["restituite", "Restituite"], ["bloccate", "Bloccate"], ["disponibili", "Disponibili"], ["daReintegrare", "Da reintegrare"]
+      ], righe);
+    }
+
+    function creaTestoBackup(confezioni, eventi, modelli, sizer) {
       return JSON.stringify({
-        app: "protesi-manager", versione: 3,
-        creato: new Date().toISOString(), protesi: registri, modelli: modelli || [], sizer: sizer || []
+        app: "protesi-manager", versione: 4, creato: new Date().toISOString(),
+        confezioni: confezioni, eventi: eventi, modelli: modelli || [], sizer: sizer || []
       }, null, 1);
     }
 
     async function ripristinaDaTesto(testo) {
       var dati;
       try { dati = JSON.parse(testo); } catch (e) { throw new Error("Il file non è una copia di sicurezza valida."); }
-      if (!dati || dati.app !== "protesi-manager" || !Array.isArray(dati.protesi)) {
+      if (!dati || dati.app !== "protesi-manager" || !(Array.isArray(dati.confezioni) || Array.isArray(dati.protesi))) {
         throw new Error("Il file non è una copia di sicurezza di Protesi Manager.");
       }
-      var aggiunti = 0, saltati = 0;
-      for (var i = 0; i < dati.protesi.length; i++) {
-        var r = dati.protesi[i];
-        if (!r || typeof r.chiave !== "string") { saltati++; continue; }
-        try { await salvaRecord(r); aggiunti++; }
-        catch (e) { saltati++; }
+      var aggiunti = 0, saltati = 0, eventiAggiunti = 0;
+      if (Array.isArray(dati.confezioni)) {
+        for (var i = 0; i < dati.confezioni.length; i++) {
+          var c = dati.confezioni[i];
+          if (!c || typeof c.id !== "string" || typeof c.chiave !== "string") { saltati++; continue; }
+          if (await aggiungiConfezioneSeAssente(c)) { aggiunti++; } else { saltati++; }
+        }
+        var ev = Array.isArray(dati.eventi) ? dati.eventi : [];
+        for (var j = 0; j < ev.length; j++) {
+          if (ev[j] && typeof ev[j].id === "string" && await aggiungiEventoSeAssente(ev[j])) { eventiAggiunti++; }
+        }
+      } else {
+        for (var k = 0; k < dati.protesi.length; k++) {
+          var v = dati.protesi[k];
+          if (!v || typeof v.chiave !== "string") { saltati++; continue; }
+          var res = convertiVecchioRecord(v);
+          if (await aggiungiConfezioneSeAssente(res.conf)) {
+            aggiunti++;
+            for (var m = 0; m < res.eventi.length; m++) { if (await aggiungiEventoSeAssente(res.eventi[m])) { eventiAggiunti++; } }
+          } else { saltati++; }
+        }
       }
       var modelliAggiunti = 0;
       if (Array.isArray(dati.modelli)) {
-        for (var j = 0; j < dati.modelli.length; j++) {
-          var m = dati.modelli[j];
-          if (m && typeof m.gtin === "string" && m.gtin) {
-            if (await aggiungiModelloSeAssente(m)) { modelliAggiunti++; }
-          }
+        for (var a = 0; a < dati.modelli.length; a++) {
+          var mo = dati.modelli[a];
+          if (mo && typeof mo.gtin === "string" && mo.gtin) { if (await aggiungiModelloSeAssente(mo)) { modelliAggiunti++; } }
         }
       }
       var sizerAggiunti = 0;
       if (Array.isArray(dati.sizer)) {
-        for (var k = 0; k < dati.sizer.length; k++) {
-          var z = dati.sizer[k];
+        for (var b = 0; b < dati.sizer.length; b++) {
+          var z = dati.sizer[b];
           if (z && typeof z.chiave === "string" && typeof z.quantita === "number" && z.quantita >= 1) {
             if (await aggiungiSizerSeAssente(z)) { sizerAggiunti++; }
           }
         }
       }
-      return { aggiunti: aggiunti, saltati: saltati, modelliAggiunti: modelliAggiunti, sizerAggiunti: sizerAggiunti };
+      return { aggiunti: aggiunti, saltati: saltati, eventiAggiunti: eventiAggiunti, modelliAggiunti: modelliAggiunti, sizerAggiunti: sizerAggiunti };
     }
 
     function dataFile() { return oggiTesto(); }
@@ -925,21 +1692,22 @@
     }
 
     async function aggiornaInfoBackup() {
-      var box = document.getElementById("boxBackup");
-      var info = document.getElementById("infoBackup");
-      var n = 0;
-      var ns = 0;
+      var box = $("boxBackup");
+      var info = $("infoBackup");
+      var n = 0, ns = 0, ne = 0, nm = 0;
       try { n = (await leggiTutti()).length; } catch (e) {}
       try { ns = (await leggiTuttiSizer()).length; } catch (e) {}
-      n = n + ns;
+      try { ne = (await leggiTuttiEventi()).length; } catch (e) {}
+      try { nm = (await leggiTuttiModelli()).length; } catch (e) {}
+      var tot = n + ns;
       var u = leggiUltimoBackup();
       var giorni = u ? Math.floor((Date.now() - new Date(u).getTime()) / 86400000) : null;
       var testo;
       box.className = "voce";
-      if (n === 0) {
+      if (tot === 0) {
         testo = "Archivio vuoto.";
       } else if (giorni === null) {
-        testo = "ATTENZIONE: " + n + " voci (confezioni e sizer), nessuna copia di sicurezza fatta su questo dispositivo.";
+        testo = "ATTENZIONE: " + tot + " voci (confezioni e sizer), nessuna copia di sicurezza fatta su questo dispositivo.";
         box.className += " attenzione";
       } else if (giorni > 7) {
         testo = "ATTENZIONE: ultima copia di sicurezza " + giorni + " giorni fa.";
@@ -948,13 +1716,11 @@
         testo = "Ultima copia di sicurezza: " + dataItaliana(u.substring(0, 10)) + ".";
       }
       info.textContent = testo;
-      var nm = 0;
-      try { nm = (await leggiTuttiModelli()).length; } catch (e) {}
-      document.getElementById("infoCatalogo").textContent = "Modelli nel catalogo: " + nm + "   |   Righe di sizer: " + ns;
+      $("infoCatalogo").textContent = "Modelli nel catalogo: " + nm + "   |   Righe di sizer: " + ns + "   |   Eventi nel registro: " + ne;
     }
 
     async function azioneEsportaCsv() {
-      var msg = document.getElementById("msgBackup");
+      var msg = $("msgBackup");
       var tutti = await leggiTutti();
       if (tutti.length === 0) { msg.textContent = "Non c'è niente da esportare."; return; }
       tutti.sort(function (a, b) { return (a.scadenza || "9999") < (b.scadenza || "9999") ? -1 : 1; });
@@ -963,25 +1729,26 @@
     }
 
     async function azioneBackup() {
-      var msg = document.getElementById("msgBackup");
+      var msg = $("msgBackup");
       var tutti = await leggiTutti();
+      var eventi = await leggiTuttiEventi();
       var modelli = await leggiTuttiModelli();
       var sizer = await leggiTuttiSizer();
-      if (tutti.length === 0 && modelli.length === 0 && sizer.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
-      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti, modelli, sizer), "application/json");
+      if (tutti.length === 0 && modelli.length === 0 && sizer.length === 0 && eventi.length === 0) { msg.textContent = "Non c'è niente da salvare."; return; }
+      scarica("protesi-manager-backup-" + dataFile() + ".json", creaTestoBackup(tutti, eventi, modelli, sizer), "application/json");
       segnaBackup();
       aggiornaInfoBackup();
-      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni, " + modelli.length + " modelli nel catalogo, " + sizer.length + " righe di sizer). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
+      msg.textContent = "Copia di sicurezza creata (" + tutti.length + " confezioni, " + eventi.length + " eventi, " + modelli.length + " modelli nel catalogo, " + sizer.length + " righe di sizer). Conserva il file in un posto sicuro, fuori dal browser (ad esempio in iCloud Drive o sul Mac).";
     }
 
     function azioneRipristino(file) {
-      var msg = document.getElementById("msgBackup");
+      var msg = $("msgBackup");
       if (!file) { return; }
       var lettore = new FileReader();
       lettore.onload = async function () {
         try {
           var esito = await ripristinaDaTesto(String(lettore.result));
-          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte, " + esito.saltati + " già presenti o non valide, " + esito.modelliAggiunti + " modelli aggiunti al catalogo, " + esito.sizerAggiunti + " righe di sizer aggiunte. I dati esistenti non sono stati modificati.";
+          msg.textContent = "Ripristino completato: " + esito.aggiunti + " confezioni aggiunte (" + esito.eventiAggiunti + " eventi), " + esito.saltati + " già presenti o non valide, " + esito.modelliAggiunti + " modelli aggiunti al catalogo, " + esito.sizerAggiunti + " righe di sizer aggiunte. I dati esistenti non sono stati modificati.";
           disegnaInventario();
           aggiornaInfoBackup();
         } catch (e) {
@@ -1059,10 +1826,10 @@
       mostraSezione("lettura");
       stato.textContent = "Premi Avvia lettura.";
     });
-    document.getElementById("salva").addEventListener("click", salvaDaModulo);
-    document.getElementById("marcaSel").addEventListener("change", function () {
-      var sel = document.getElementById("marcaSel");
-      var inp = document.getElementById("marca");
+    $("salva").addEventListener("click", salvaDaModulo);
+    $("marcaSel").addEventListener("change", function () {
+      var sel = $("marcaSel");
+      var inp = $("marca");
       if (sel.value === "__altra") {
         inp.value = ""; inp.className = "mancante"; inp.style.display = "block"; inp.focus();
         sel.className = "mancante";
@@ -1071,55 +1838,80 @@
         sel.className = sel.value ? "" : "mancante";
       }
     });
-    document.getElementById("marca").addEventListener("input", function () {
-      this.className = "";
-    });
-    document.getElementById("ultima").addEventListener("click", async function () {
-      var nota = document.getElementById("notaCatalogo");
+    $("marca").addEventListener("input", function () { this.className = ""; });
+    $("ultima").addEventListener("click", async function () {
+      var nota = $("notaCatalogo");
       var tutti = await leggiTutti();
       if (tutti.length === 0) { nota.textContent = "Non c'è ancora nessuna confezione salvata da cui riprendere i dati."; return; }
       tutti.sort(function (a, b) { return (a.creato || "") < (b.creato || "") ? 1 : -1; });
       var u = tutti[0];
       ["marca", "modello", "profilo", "superficie"].forEach(function (c) {
-        if (u[c]) { var el = document.getElementById(c); el.value = u[c]; el.className = "catalogo"; }
+        if (u[c]) { var el = $(c); el.value = u[c]; el.className = "catalogo"; }
       });
       sincronizzaMarca();
       nota.textContent = "Ripresi marca, modello, profilo e superficie dall'ultima confezione salvata. Controlla che siano uguali all'etichetta e compila volume e REF.";
     });
-    document.getElementById("manuale").addEventListener("click", function () {
-      mostraVerifica("inserimento manuale", "");
+    $("manuale").addEventListener("click", function () { mostraVerifica("inserimento manuale", ""); });
+    $("navScansiona").addEventListener("click", function () { mostraSezione("lettura"); });
+    $("navInventario").addEventListener("click", function () { mostraSezione("inventario"); });
+    $("navUtilizzi").addEventListener("click", function () { mostraSezione("utilizzi"); });
+    $("navRiepilogo").addEventListener("click", function () { mostraSezione("riepilogo"); });
+    $("navSizer").addEventListener("click", function () { mostraSezione("sizer"); });
+    $("cerca").addEventListener("input", disegnaInventario);
+    ["fStato", "fProprieta", "fScadenza"].forEach(function (id) { $(id).addEventListener("change", disegnaInventario); });
+    $("proprieta").addEventListener("change", function () { aggiornaCampoFornitore(); aggiornaBoxReintegro(); });
+    $("statoConf").addEventListener("change", aggiornaCampoDataUso);
+    $("ref").addEventListener("input", aggiornaBoxReintegro);
+    $("fornitore").addEventListener("input", aggiornaBoxReintegro);
+    $("eReintegro").addEventListener("change", function () { this.dataset.toccato = "1"; });
+    $("esportaCsv").addEventListener("click", azioneEsportaCsv);
+    $("creaBackup").addEventListener("click", azioneBackup);
+    $("ripristina").addEventListener("click", function () { $("fileRipristino").click(); });
+    $("fileRipristino").addEventListener("change", function (ev) {
+      azioneRipristino(ev.target.files[0]);
+      ev.target.value = "";
     });
-    document.getElementById("navScansiona").addEventListener("click", function () { mostraSezione("lettura"); });
-    document.getElementById("navInventario").addEventListener("click", function () { mostraSezione("inventario"); });
-    document.getElementById("navSizer").addEventListener("click", function () { mostraSezione("sizer"); });
-    document.getElementById("szAggiungi").addEventListener("click", azioneAggiungiSizer);
-    document.getElementById("szCerca").addEventListener("input", disegnaSizer);
-    document.getElementById("szCsv").addEventListener("click", async function () {
+    $("uTipo").addEventListener("change", disegnaUtilizzi);
+    $("uCerca").addEventListener("input", disegnaUtilizzi);
+    $("rCerca").addEventListener("input", disegnaRiepilogo);
+    $("uCsvUtilizzi").addEventListener("click", async function () {
+      var tutti = await leggiTutti(), ev = (await leggiTuttiEventi()).filter(function (e) { return e.tipo === "impianto"; });
+      var mappa = {}; tutti.forEach(function (r) { mappa[r.id] = r; });
+      if (ev.length === 0) { $("uMsg").textContent = "Non ci sono impianti da esportare."; return; }
+      scarica("utilizzi-" + dataFile() + ".csv", generaCSVEventi(ev, mappa), "text/csv;charset=utf-8");
+      $("uMsg").textContent = "CSV degli impianti creato (" + ev.length + " righe).";
+    });
+    $("uCsvEventi").addEventListener("click", async function () {
+      var tutti = await leggiTutti(), ev = await leggiTuttiEventi();
+      var mappa = {}; tutti.forEach(function (r) { mappa[r.id] = r; });
+      if (ev.length === 0) { $("uMsg").textContent = "Non ci sono eventi da esportare."; return; }
+      scarica("storico-completo-" + dataFile() + ".csv", generaCSVEventi(ev, mappa), "text/csv;charset=utf-8");
+      $("uMsg").textContent = "CSV dello storico completo creato (" + ev.length + " righe).";
+    });
+    $("rCsv").addEventListener("click", async function () {
+      var lista = calcolaRiepilogo(await leggiTutti());
+      if (lista.length === 0) { $("rMsg").textContent = "Non c'è niente da esportare."; return; }
+      scarica("riepilogo-ref-" + dataFile() + ".csv", generaCSVRiepilogo(lista), "text/csv;charset=utf-8");
+      $("rMsg").textContent = "CSV del riepilogo creato (" + lista.length + " righe).";
+    });
+    $("szAggiungi").addEventListener("click", azioneAggiungiSizer);
+    $("szCerca").addEventListener("input", disegnaSizer);
+    $("szCsv").addEventListener("click", async function () {
       var righe = await leggiTuttiSizer();
-      var msg = document.getElementById("szMsg");
+      var msg = $("szMsg");
       if (righe.length === 0) { msg.textContent = "Non c'è niente da esportare."; return; }
       scarica("sizer-" + dataFile() + ".csv", generaCSVSizer(righe), "text/csv;charset=utf-8");
       msg.textContent = "File CSV dei sizer creato (" + righe.length + " righe). Cercalo nei download del dispositivo.";
     });
-    document.getElementById("szMarcaSel").addEventListener("change", function () {
-      var sel = document.getElementById("szMarcaSel");
-      var inp = document.getElementById("szMarca");
+    $("szMarcaSel").addEventListener("change", function () {
+      var sel = $("szMarcaSel");
+      var inp = $("szMarca");
       if (sel.value === "__altra") {
         inp.value = ""; inp.style.display = "block"; inp.focus();
       } else {
         inp.value = sel.value; inp.style.display = "none";
       }
       aggiornaSuggerimentiModello();
-    });
-    document.getElementById("cerca").addEventListener("input", disegnaInventario);
-    document.getElementById("esportaCsv").addEventListener("click", azioneEsportaCsv);
-    document.getElementById("creaBackup").addEventListener("click", azioneBackup);
-    document.getElementById("ripristina").addEventListener("click", function () {
-      document.getElementById("fileRipristino").click();
-    });
-    document.getElementById("fileRipristino").addEventListener("change", function (ev) {
-      azioneRipristino(ev.target.files[0]);
-      ev.target.value = "";
     });
     costruisciMenuMarca();
     // chiede al browser di non cancellare i dati (può rifiutare)
